@@ -1,24 +1,20 @@
 package com.example.audeur
 
-import android.Manifest
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 
-/** Trampolín invisible: pide permisos si faltan y arranca el servicio overlay. */
+/** Trampolín invisible: pide el permiso de overlay si falta y arranca el servicio. */
 class StartActivity : Activity() {
 
     companion object {
         private const val REQ_OVERLAY = 1
-        private const val REQ_NOTIF = 2
     }
 
-    private var askedNotif = false
     private var waitingOverlay = false
     private var done = false
 
@@ -30,14 +26,6 @@ class StartActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (done) return
-
-        if (Build.VERSION.SDK_INT >= 33 && !askedNotif &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            askedNotif = true
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF)
-            return
-        }
 
         if (!Settings.canDrawOverlays(this)) {
             if (waitingOverlay) { // volvió de Ajustes sin concederlo
@@ -59,11 +47,6 @@ class StartActivity : Activity() {
         }
 
         startAndFinish()
-    }
-
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        // onResume continúa el flujo (askedNotif ya evita repetir la petición).
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {

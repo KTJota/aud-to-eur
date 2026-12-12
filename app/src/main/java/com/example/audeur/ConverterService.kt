@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -508,25 +507,21 @@ class ConverterService : Service() {
     // ---------- servicio en primer plano ----------
 
     private fun startForegroundCompat() {
+        // La notificación es obligatoria para un servicio en primer plano, pero se
+        // mantiene al mínimo: sin texto, sin acciones y con importancia mínima
+        // (no suena, no asoma y queda contraída al final de la lista).
         val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "Conversor AUD → EUR", NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Ventana flotante del conversor de divisas" }
+                CHANNEL_ID, "Conversor AUD → EUR", NotificationManager.IMPORTANCE_MIN
+            )
             nm.createNotificationChannel(channel)
         }
-        val closeIntent = PendingIntent.getService(
-            this, 0,
-            Intent(this, ConverterService::class.java).setAction(ACTION_HIDE),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile)
-            .setContentTitle("Conversor AUD → EUR")
-            .setContentText("Ventana flotante activa")
-            .setOngoing(true)
-            .setContentIntent(closeIntent)
-            .addAction(Notification.Action.Builder(R.drawable.ic_tile, "Cerrar", closeIntent).build())
+            .setContentTitle("AUD → EUR")
+            .setShowWhen(false)
+            .setVisibility(Notification.VISIBILITY_SECRET)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
