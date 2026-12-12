@@ -49,6 +49,9 @@ class ConverterService : Service() {
     private val nf: NumberFormat = NumberFormat.getInstance(Locale("es", "ES")).apply {
         minimumFractionDigits = 2; maximumFractionDigits = 2
     }
+    private val nfPlain: NumberFormat = NumberFormat.getInstance(Locale("es", "ES")).apply {
+        minimumFractionDigits = 2; maximumFractionDigits = 2; isGroupingUsed = false
+    }
 
     private var rate = DEFAULT_RATE
     private var cardView: View? = null
@@ -57,6 +60,9 @@ class ConverterService : Service() {
     private var out: TextView? = null
     private var rateTxt: TextView? = null
     private var rateEdit: EditText? = null
+    private var leftLabel: TextView? = null
+    private var rightLabel: TextView? = null
+    private var eurToAud = false // false: AUD → EUR · true: EUR → AUD
     private var windowFocusable = false
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -66,6 +72,7 @@ class ConverterService : Service() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         prefs = getSharedPreferences("p", MODE_PRIVATE)
         rate = prefs.getFloat("rate", DEFAULT_RATE.toFloat()).toDouble().takeIf { it > 0 } ?: DEFAULT_RATE
+        eurToAud = prefs.getBoolean("eur_to_aud", false)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -101,14 +108,21 @@ class ConverterService : Service() {
         out = view.findViewById(R.id.out)
         rateTxt = view.findViewById(R.id.rateTxt)
         rateEdit = view.findViewById(R.id.rateEdit)
+        leftLabel = view.findViewById(R.id.leftLabel)
+        rightLabel = view.findViewById(R.id.rightLabel)
         val closeBtn = view.findViewById<View>(R.id.closeBtn)
         val handle = view.findViewById<View>(R.id.dragHandle)
+        val swapArrow = view.findViewById<View>(R.id.swapArrow)
 
         wireInput(input!!)
         wireRateEditor()
+        applyDirectionLabels()
         refresh()
         closeBtn.setOnClickListener { hideAndStop() }
+        swapArrow.setOnClickListener { swapDirection() }
+        // Arrastrar desde el asa o desde cualquier zona no interactiva de la tarjeta.
         handle.setOnTouchListener { _, ev -> onDragTouch(ev) }
+        view.setOnTouchListener { _, ev -> onDragTouch(ev) }
 
         // Medir y dibujar antes de añadirla, invisible, para que no parpadee.
         val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
@@ -146,6 +160,16 @@ class ConverterService : Service() {
         view.scaleX = 0.97f
         view.scaleY = 0.97f
         view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+
+        // Al abrir: foco en el campo de la izquierda y teclado levantado.
+        view.post {
+            if (cardView == view) {
+                setWindowFocusable(true)
+                input?.requestFocus()
+                setWindowFocusable(true)
+                showKeyboard(input)
+            }
+        }
 
         fetchRate()
     }
@@ -287,6 +311,8 @@ class ConverterService : Service() {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = ev.rawX; downRawY = ev.rawY
                 downParamX = p.x; downParamY = p.y
+                view.animate().cancel()
+                view.alpha = 1f
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
                 velocityTracker?.addMovement(ev)
@@ -299,22 +325,28 @@ class ConverterService : Service() {
                 p.x = downParamX + dx
                 p.y = (downParamY + dy).coerceAtLeast(0)
                 try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
+                // Al arrastrar hacia un lado la tarjeta se va apagando: se ve que va a cerrarse.
+                val w = view.width.toFloat()
+                if (w > 0f) {
+                    val frac = abs(ev.rawX - downRawX) / (w * 0.9f)
+                    view.alpha = 1f - frac.coerceIn(0f, 0.55f)
+                }
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 velocityTracker?.addMovement(ev)
                 velocityTracker?.computeCurrentVelocity(1000)
                 val dx = ev.rawX - downRawX
-                val dy = ev.rawY - downRawY
                 val vx = velocityTracker?.xVelocity ?: 0f
-                val vy = velocityTracker?.yVelocity ?: 0f
                 velocityTracker?.recycle()
                 velocityTracker = null
-                val distClose = 80 * density
-                val velClose = 800f
-                if (abs(dx) > distClose || dy < -distClose || abs(vx) > velClose || vy < -velClose) {
+                // Solo cierra un deslizamiento lateral claro; moverse en vertical nunca cierra.
+                val distClose = maxOf(120 * density, view.width * 0.35f)
+                val flickClose = abs(vx) > 1200f && abs(dx) > 24 * density
+                if (ev.actionMasked == MotionEvent.ACTION_UP && (abs(dx) > distClose || flickClose)) {
                     hideAndStop()
                 } else {
+                    view.alpha = 1f
                     prefs.edit().putInt("pos_x", p.x).putInt("pos_y", p.y).apply()
                 }
                 return true
@@ -325,13 +357,43 @@ class ConverterService : Service() {
 
     // ---------- conversión y cambio de divisas ----------
 
+    private fun applyDirectionLabels() {
+        if (eurToAud) {
+            leftLabel?.text = "EUR €"
+            rightLabel?.text = "AUD $"
+        } else {
+            leftLabel?.text = "AUD $"
+            rightLabel?.text = "EUR €"
+        }
+    }
+
+    /** Intercambia la dirección conservando la cantidad (el resultado pasa a la izquierda). */
+    private fun swapDirection() {
+        val previousOut = parseEsNumber(out?.text?.toString().orEmpty()) ?: 0.0
+        eurToAud = !eurToAud
+        prefs.edit().putBoolean("eur_to_aud", eurToAud).apply()
+        applyDirectionLabels()
+        val inp = input
+        if (inp != null && inp.text.isNotEmpty() && previousOut > 0) {
+            inp.setText(nfPlain.format(previousOut))
+            inp.setSelection(inp.text?.length ?: 0)
+        }
+        refresh()
+    }
+
+    private fun parseEsNumber(raw: String): Double? {
+        var s = raw.trim().replace(" ", "")
+        if (s.contains(',')) s = s.replace(".", "").replace(',', '.')
+        return s.toDoubleOrNull()
+    }
+
     private fun refresh() {
         val inp = input ?: return
         val outView = out ?: return
         val rateView = rateTxt ?: return
-        val a = inp.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+        val a = parseEsNumber(inp.text.toString()) ?: 0.0
         val r = if (rate > 0) rate else DEFAULT_RATE
-        outView.text = nf.format(a / r)
+        outView.text = nf.format(if (eurToAud) a * r else a / r)
         rateView.text = "1 € = ${nf.format(r)} A$"
     }
 

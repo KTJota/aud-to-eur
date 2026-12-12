@@ -17,7 +17,7 @@
     <FrameLayout
         android:id="@+id/dragHandle"
         android:layout_width="match_parent"
-        android:layout_height="36dp">
+        android:layout_height="48dp">
 
         <View
             android:layout_width="52dp"
@@ -52,12 +52,13 @@
             android:layout_weight="1"
             android:orientation="vertical">
             <TextView
+                android:id="@+id/leftLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:shadowColor="#90000000"
                 android:shadowDy="1"
                 android:shadowRadius="2"
-                android:text="AUD"
+                android:text="AUD $"
                 android:textColor="#C2FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
@@ -83,10 +84,16 @@
         </LinearLayout>
 
         <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
-            android:layout_marginEnd="10dp"
+            android:id="@+id/swapArrow"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="Cambiar de AUD a EUR o de EUR a AUD"
+            android:focusable="false"
+            android:gravity="center"
             android:shadowColor="#90000000"
             android:shadowDy="1"
             android:shadowRadius="2"
@@ -101,12 +108,13 @@
             android:gravity="end"
             android:orientation="vertical">
             <TextView
+                android:id="@+id/rightLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:shadowColor="#90000000"
                 android:shadowDy="1"
                 android:shadowRadius="2"
-                android:text="EUR"
+                android:text="EUR €"
                 android:textColor="#C2FFFFFF"
                 android:textSize="14sp"
                 android:textStyle="bold" />
