@@ -1,0 +1,385 @@
+package com.example.audeur
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
+import android.widget.TextView
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.abs
+
+class ConverterService : Service() {
+
+    companion object {
+        const val ACTION_SHOW = "com.example.audeur.SHOW"
+        const val ACTION_TOGGLE = "com.example.audeur.TOGGLE"
+        const val ACTION_HIDE = "com.example.audeur.HIDE"
+        private const val CHANNEL_ID = "overlay"
+        private const val NOTIF_ID = 1
+        private const val DEFAULT_RATE = 1.65
+    }
+
+    private lateinit var wm: WindowManager
+    private lateinit var prefs: SharedPreferences
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val nf: NumberFormat = NumberFormat.getInstance(Locale("es", "ES")).apply {
+        minimumFractionDigits = 2; maximumFractionDigits = 2
+    }
+
+    private var rate = DEFAULT_RATE
+    private var cardView: View? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var input: EditText? = null
+    private var out: TextView? = null
+    private var rateTxt: TextView? = null
+    private var rateEdit: EditText? = null
+    private var windowFocusable = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        prefs = getSharedPreferences("p", MODE_PRIVATE)
+        rate = prefs.getFloat("rate", DEFAULT_RATE.toFloat()).toDouble().takeIf { it > 0 } ?: DEFAULT_RATE
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundCompat()
+        when (intent?.action) {
+            ACTION_HIDE -> if (cardView == null) stopSelf() else hideAndStop()
+            ACTION_SHOW -> if (cardView == null) show()
+            else -> if (cardView == null) show() else hideAndStop() // ACTION_TOGGLE
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        cardView?.let { v ->
+            try { if (v.isAttachedToWindow) wm.removeView(v) } catch (_: Exception) {}
+        }
+        cardView = null
+        super.onDestroy()
+    }
+
+    // ---------- ventana flotante ----------
+
+    private fun show() {
+        if (cardView != null) return
+        if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
+
+        val density = resources.displayMetrics.density
+        val marginPx = (16 * density).toInt()
+        val widthPx = resources.displayMetrics.widthPixels - marginPx * 2
+
+        val view = LayoutInflater.from(this).inflate(R.layout.overlay_converter, null)
+        input = view.findViewById(R.id.input)
+        out = view.findViewById(R.id.out)
+        rateTxt = view.findViewById(R.id.rateTxt)
+        rateEdit = view.findViewById(R.id.rateEdit)
+        val closeBtn = view.findViewById<View>(R.id.closeBtn)
+        val handle = view.findViewById<View>(R.id.dragHandle)
+
+        wireInput(input!!)
+        wireRateEditor()
+        refresh()
+        closeBtn.setOnClickListener { hideAndStop() }
+        handle.setOnTouchListener { _, ev -> onDragTouch(ev) }
+
+        // Medir y dibujar antes de añadirla, invisible, para que no parpadee.
+        val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
+        val hSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        view.measure(wSpec, hSpec)
+        view.layout(0, 0, view.measuredWidth, view.measuredHeight)
+        view.alpha = 0f
+
+        val p = WindowManager.LayoutParams(
+            widthPx,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        p.gravity = Gravity.TOP or Gravity.START
+        p.x = prefs.getInt("pos_x", marginPx)
+        p.y = prefs.getInt("pos_y", (24 * density).toInt())
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+        params = p
+        windowFocusable = false
+
+        try {
+            wm.addView(view, p)
+        } catch (_: Exception) {
+            cardView = null
+            stopSelf()
+            return
+        }
+        cardView = view
+        view.pivotX = view.measuredWidth / 2f
+        view.pivotY = view.measuredHeight / 2f
+        view.scaleX = 0.97f
+        view.scaleY = 0.97f
+        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+
+        fetchRate()
+    }
+
+    private fun hideAndStop() {
+        val view = cardView ?: run { stopSelf(); return }
+        cardView = null
+        hideKeyboard(input)
+        try {
+            view.animate().alpha(0f).setDuration(100).withEndAction {
+                try { wm.removeView(view) } catch (_: Exception) {}
+                stopSelf()
+            }.start()
+        } catch (_: Exception) {
+            try { wm.removeView(view) } catch (_: Exception) {}
+            stopSelf()
+        }
+    }
+
+    // ---------- foco / teclado ----------
+
+    private fun setWindowFocusable(focusable: Boolean) {
+        val v = cardView ?: return
+        val p = params ?: return
+        if (windowFocusable == focusable) return
+        windowFocusable = focusable
+        if (focusable) p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        else p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        try { wm.updateViewLayout(v, p) } catch (_: Exception) {}
+    }
+
+    private fun syncWindowFocusable() {
+        val editing = (input?.hasFocus() == true) ||
+            (rateEdit?.visibility == View.VISIBLE && rateEdit?.hasFocus() == true)
+        setWindowFocusable(editing)
+    }
+
+    private fun showKeyboard(view: View?) {
+        view ?: return
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideKeyboard(view: View?) {
+        view ?: return
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private fun wireInput(edit: EditText) {
+        edit.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = refresh()
+            override fun beforeTextChanged(s: CharSequence?, a: Int, c: Int, d: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, c: Int, d: Int) {}
+        })
+        edit.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_DOWN) {
+                setWindowFocusable(true)
+                edit.requestFocus()
+                setWindowFocusable(true) // por si el cambio de foco lo ajustó entretanto
+                showKeyboard(edit)
+            }
+            false
+        }
+        edit.setOnEditorActionListener { _, _, _ ->
+            hideKeyboard(edit)
+            edit.clearFocus()
+            setWindowFocusable(false)
+            true
+        }
+        edit.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) syncWindowFocusable() }
+    }
+
+    // ---------- edición manual del cambio ----------
+
+    private fun wireRateEditor() {
+        val txt = rateTxt ?: return
+        val edit = rateEdit ?: return
+        txt.setOnClickListener {
+            edit.setText(nf.format(rate))
+            txt.visibility = View.GONE
+            edit.visibility = View.VISIBLE
+            setWindowFocusable(true)
+            edit.requestFocus()
+            edit.setSelection(edit.text?.length ?: 0)
+            showKeyboard(edit)
+        }
+        edit.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_DOWN) {
+                setWindowFocusable(true)
+                edit.requestFocus()
+                setWindowFocusable(true) // por si el cambio de foco lo ajustó entretanto
+                showKeyboard(edit)
+            }
+            false
+        }
+        edit.setOnEditorActionListener { _, _, _ ->
+            saveRateFromEditor()
+            true
+        }
+        edit.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) saveRateFromEditor() }
+    }
+
+    private fun saveRateFromEditor() {
+        val edit = rateEdit ?: return
+        if (edit.visibility != View.VISIBLE) return
+        val parsed = parseRate(edit.text?.toString().orEmpty())
+        if (parsed != null && parsed > 0) {
+            rate = parsed
+            prefs.edit().putFloat("rate", parsed.toFloat()).apply()
+        }
+        edit.visibility = View.GONE
+        rateTxt?.visibility = View.VISIBLE
+        hideKeyboard(edit)
+        edit.clearFocus()
+        refresh()
+        syncWindowFocusable()
+    }
+
+    private fun parseRate(raw: String): Double? {
+        var s = raw.trim().replace(" ", "")
+        if (s.contains(',')) s = s.replace(".", "").replace(',', '.')
+        return s.toDoubleOrNull()
+    }
+
+    // ---------- arrastre / deslizamiento para cerrar ----------
+
+    private var downRawX = 0f
+    private var downRawY = 0f
+    private var downParamX = 0
+    private var downParamY = 0
+    private var velocityTracker: VelocityTracker? = null
+
+    private fun onDragTouch(ev: MotionEvent): Boolean {
+        val p = params ?: return false
+        val view = cardView ?: return false
+        val density = resources.displayMetrics.density
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downRawX = ev.rawX; downRawY = ev.rawY
+                downParamX = p.x; downParamY = p.y
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain()
+                velocityTracker?.addMovement(ev)
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(ev)
+                val dx = (ev.rawX - downRawX).toInt()
+                val dy = (ev.rawY - downRawY).toInt()
+                p.x = downParamX + dx
+                p.y = (downParamY + dy).coerceAtLeast(0)
+                try { wm.updateViewLayout(view, p) } catch (_: Exception) {}
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                velocityTracker?.addMovement(ev)
+                velocityTracker?.computeCurrentVelocity(1000)
+                val dx = ev.rawX - downRawX
+                val dy = ev.rawY - downRawY
+                val vx = velocityTracker?.xVelocity ?: 0f
+                val vy = velocityTracker?.yVelocity ?: 0f
+                velocityTracker?.recycle()
+                velocityTracker = null
+                val distClose = 80 * density
+                val velClose = 800f
+                if (abs(dx) > distClose || dy < -distClose || abs(vx) > velClose || vy < -velClose) {
+                    hideAndStop()
+                } else {
+                    prefs.edit().putInt("pos_x", p.x).putInt("pos_y", p.y).apply()
+                }
+                return true
+            }
+        }
+        return true
+    }
+
+    // ---------- conversión y cambio de divisas ----------
+
+    private fun refresh() {
+        val inp = input ?: return
+        val outView = out ?: return
+        val rateView = rateTxt ?: return
+        val a = inp.text.toString().replace(',', '.').toDoubleOrNull() ?: 0.0
+        val r = if (rate > 0) rate else DEFAULT_RATE
+        outView.text = nf.format(a / r)
+        rateView.text = "1 € = ${nf.format(r)} A$"
+    }
+
+    private fun fetchRate() {
+        Thread {
+            try {
+                val c = URL("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=AUD")
+                    .openConnection() as HttpURLConnection
+                c.connectTimeout = 4000; c.readTimeout = 4000
+                val r = JSONObject(c.inputStream.bufferedReader().readText())
+                    .getJSONObject("rates").getDouble("AUD")
+                if (r > 0) {
+                    prefs.edit().putFloat("rate", r.toFloat()).apply()
+                    mainHandler.post {
+                        if (cardView != null) { rate = r; refresh() }
+                    }
+                }
+            } catch (_: Exception) { /* se queda el último cambio guardado */ }
+        }.start()
+    }
+
+    // ---------- servicio en primer plano ----------
+
+    private fun startForegroundCompat() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= 26) {
+            val channel = NotificationChannel(
+                CHANNEL_ID, "Conversor AUD → EUR", NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Ventana flotante del conversor de divisas" }
+            nm.createNotificationChannel(channel)
+        }
+        val closeIntent = PendingIntent.getService(
+            this, 0,
+            Intent(this, ConverterService::class.java).setAction(ACTION_HIDE),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val notification: Notification = Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_tile)
+            .setContentTitle("Conversor AUD → EUR")
+            .setContentText("Ventana flotante activa")
+            .setOngoing(true)
+            .setContentIntent(closeIntent)
+            .addAction(Notification.Action.Builder(R.drawable.ic_tile, "Cerrar", closeIntent).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIF_ID, notification)
+        }
+    }
+}
