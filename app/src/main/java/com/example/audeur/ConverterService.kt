@@ -304,7 +304,9 @@ class ConverterService : Service() {
         val txt = rateTxt ?: return
         val edit = rateEdit ?: return
         txt.setOnClickListener {
-            edit.setText(nf.format(rate))
+            // Se edita el valor que se muestra: en modo invertido es 1/cambio (€ por A$).
+            val shown = if (eurToAud && rate > 0) 1.0 / rate else rate
+            edit.setText(nf.format(shown))
             txt.visibility = View.GONE
             edit.visibility = View.VISIBLE
             edit.requestFocus()
@@ -331,8 +333,9 @@ class ConverterService : Service() {
         if (edit.visibility != View.VISIBLE) return
         val parsed = parseRate(edit.text?.toString().orEmpty())
         if (parsed != null && parsed > 0) {
-            rate = parsed
-            prefs.edit().putFloat("rate", parsed.toFloat()).apply()
+            // En modo invertido el valor editado es € por A$: se invierte para guardarlo.
+            rate = if (eurToAud) 1.0 / parsed else parsed
+            prefs.edit().putFloat("rate", rate.toFloat()).apply()
         } else if (edit.text?.isNotBlank() == true) {
             Toast.makeText(this, "Cambio no válido: usa un número mayor que cero.", Toast.LENGTH_SHORT).show()
         }
@@ -483,7 +486,7 @@ class ConverterService : Service() {
         val a = parseEsNumber(inp.text.toString()) ?: 0.0
         val r = if (rate > 0) rate else DEFAULT_RATE
         outView.text = nf.format(if (eurToAud) a * r else a / r)
-        rateView.text = "1 € = ${nf.format(r)} A$"
+        rateView.text = if (eurToAud) "1 A$ = ${nf.format(1.0 / r)} €" else "1 € = ${nf.format(r)} A$"
     }
 
     private fun fetchRate() {

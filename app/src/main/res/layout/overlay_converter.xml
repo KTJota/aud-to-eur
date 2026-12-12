@@ -157,9 +157,10 @@
     </LinearLayout>
 
     <LinearLayout
-        android:layout_width="wrap_content"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
         android:orientation="horizontal">
 
         <TextView
@@ -200,16 +201,4 @@
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:gravity="end"
-        android:shadowColor="#90000000"
-        android:shadowDy="1"
-        android:shadowRadius="2"
-        android:text="Desliza a izquierda o derecha para cerrar"
-        android:textColor="#D9FFFFFF"
-        android:textSize="12sp" />
 </LinearLayout>
