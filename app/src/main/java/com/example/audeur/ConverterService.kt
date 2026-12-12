@@ -195,11 +195,15 @@ class ConverterService : Service() {
             return
         }
         cardView = view
-        view.pivotX = view.measuredWidth / 2f
-        view.pivotY = view.measuredHeight / 2f
-        view.scaleX = 0.97f
-        view.scaleY = 0.97f
-        view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+        if (animationsEnabled()) {
+            view.pivotX = view.measuredWidth / 2f
+            view.pivotY = view.measuredHeight / 2f
+            view.scaleX = 0.97f
+            view.scaleY = 0.97f
+            view.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140).start()
+        } else {
+            view.alpha = 1f // movimiento reducido (ajuste del sistema): aparecer sin animación
+        }
 
         // Al abrir: foco en el campo de la izquierda y teclado levantado.
         view.post {
@@ -219,6 +223,11 @@ class ConverterService : Service() {
         posAnimator?.cancel()
         hideKeyboard(input)
         hideKeyboard(rateEdit)
+        if (!animationsEnabled()) {
+            try { wm.removeView(view) } catch (_: Exception) {}
+            stopSelf()
+            return
+        }
         try {
             view.animate().alpha(0f).setDuration(100).withEndAction {
                 try { wm.removeView(view) } catch (_: Exception) {}
@@ -241,9 +250,14 @@ class ConverterService : Service() {
         cardView?.requestFocus()
     }
 
-    /** Primera «atrás»: esconde teclado / cierra editor. Segunda: cierra la tarjeta. */
+    /** Respeta «Quitar animaciones» del sistema (accesibilidad / movimiento reducido). */
+    private fun animationsEnabled(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
+
+    /** Primera «atrás» (o Esc): esconde teclado / cierra editor. Segunda: cierra la tarjeta. */
     private fun onBackKey(code: Int, ev: KeyEvent): Boolean {
-        if (code != KeyEvent.KEYCODE_BACK || ev.action != KeyEvent.ACTION_DOWN) return false
+        if (code != KeyEvent.KEYCODE_BACK && code != KeyEvent.KEYCODE_ESCAPE) return false
+        if (ev.action != KeyEvent.ACTION_DOWN) return false
         val editing = input?.hasFocus() == true ||
             (rateEdit?.visibility == View.VISIBLE && rateEdit?.hasFocus() == true)
         if (editing) hideKeyboardAndUnfocus() else hideAndStop()
@@ -384,8 +398,8 @@ class ConverterService : Service() {
                 velocityTracker?.recycle()
                 velocityTracker = null
                 // Solo cierra un deslizamiento lateral claro; moverse en vertical nunca cierra.
-                val distClose = maxOf(120 * density, view.width * 0.35f)
-                val flickClose = abs(vx) > 1200f && abs(dx) > 24 * density
+                val distClose = maxOf(96 * density, view.width * 0.25f)
+                val flickClose = abs(vx) > 1000f && abs(dx) > 16 * density
                 if (ev.actionMasked == MotionEvent.ACTION_UP && (abs(dx) > distClose || flickClose)) {
                     hideAndStop()
                 } else {
@@ -401,6 +415,11 @@ class ConverterService : Service() {
         val v = cardView ?: return
         val p = params ?: return
         posAnimator?.cancel()
+        if (!animationsEnabled()) {
+            p.x = fixedX; p.y = fixedY; v.alpha = 1f
+            try { wm.updateViewLayout(v, p) } catch (_: Exception) {}
+            return
+        }
         val fromX = p.x; val fromY = p.y; val fromAlpha = v.alpha
         val anim = ValueAnimator.ofFloat(0f, 1f).setDuration(160)
         anim.addUpdateListener { a ->
@@ -421,9 +440,11 @@ class ConverterService : Service() {
         if (eurToAud) {
             leftLabel?.text = "EUR €"
             rightLabel?.text = "AUD $"
+            input?.contentDescription = "Cantidad en euros"
         } else {
             leftLabel?.text = "AUD $"
             rightLabel?.text = "EUR €"
+            input?.contentDescription = "Cantidad en dólares australianos"
         }
     }
 
