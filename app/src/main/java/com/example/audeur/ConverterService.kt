@@ -1,5 +1,6 @@
 package com.example.audeur
 
+import android.animation.ValueAnimator
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,6 +18,7 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -63,7 +65,9 @@ class ConverterService : Service() {
     private var leftLabel: TextView? = null
     private var rightLabel: TextView? = null
     private var eurToAud = false // false: AUD → EUR · true: EUR → AUD
-    private var windowFocusable = false
+    private var fixedX = 0
+    private var fixedY = 0
+    private var posAnimator: ValueAnimator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -86,6 +90,7 @@ class ConverterService : Service() {
     }
 
     override fun onDestroy() {
+        posAnimator?.cancel()
         cardView?.let { v ->
             try { if (v.isAttachedToWindow) wm.removeView(v) } catch (_: Exception) {}
         }
@@ -111,7 +116,7 @@ class ConverterService : Service() {
         leftLabel = view.findViewById(R.id.leftLabel)
         rightLabel = view.findViewById(R.id.rightLabel)
         val closeBtn = view.findViewById<View>(R.id.closeBtn)
-        val handle = view.findViewById<View>(R.id.dragHandle)
+        val hideKbdBtn = view.findViewById<View>(R.id.hideKbdBtn)
         val swapArrow = view.findViewById<View>(R.id.swapArrow)
 
         wireInput(input!!)
@@ -119,10 +124,11 @@ class ConverterService : Service() {
         applyDirectionLabels()
         refresh()
         closeBtn.setOnClickListener { hideAndStop() }
+        hideKbdBtn.setOnClickListener { hideKeyboardAndUnfocus() }
         swapArrow.setOnClickListener { swapDirection() }
-        // Arrastrar desde el asa o desde cualquier zona no interactiva de la tarjeta.
-        handle.setOnTouchListener { _, ev -> onDragTouch(ev) }
+        // Solo para el deslizamiento lateral de cierre; la tarjeta no se recoloca (queda arriba).
         view.setOnTouchListener { _, ev -> onDragTouch(ev) }
+        view.setOnKeyListener { _, code, ev -> onBackKey(code, ev) }
 
         // Medir y dibujar antes de añadirla, invisible, para que no parpadee.
         val wSpec = View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY)
@@ -131,21 +137,26 @@ class ConverterService : Service() {
         view.layout(0, 0, view.measuredWidth, view.measuredHeight)
         view.alpha = 0f
 
+        // Ventana siempre enfocable (sin FLAG_NOT_FOCUSABLE): el teclado y la tecla
+        // «atrás» se comportan como en una app normal y no pueden quedarse pillados.
+        // FLAG_NOT_TOUCH_MODAL hace que los toques fuera sigan llegando a la app de debajo.
         val p = WindowManager.LayoutParams(
             widthPx,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
+        val statusBarH = resources.getIdentifier("status_bar_height", "dimen", "android")
+            .let { if (it > 0) resources.getDimensionPixelSize(it) else 0 }
+        fixedX = marginPx
+        fixedY = statusBarH + (8 * density).toInt()
         p.gravity = Gravity.TOP or Gravity.START
-        p.x = prefs.getInt("pos_x", marginPx)
-        p.y = prefs.getInt("pos_y", (24 * density).toInt())
+        p.x = fixedX
+        p.y = fixedY
         p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         params = p
-        windowFocusable = false
 
         try {
             wm.addView(view, p)
@@ -164,9 +175,7 @@ class ConverterService : Service() {
         // Al abrir: foco en el campo de la izquierda y teclado levantado.
         view.post {
             if (cardView == view) {
-                setWindowFocusable(true)
                 input?.requestFocus()
-                setWindowFocusable(true)
                 showKeyboard(input)
             }
         }
@@ -177,7 +186,9 @@ class ConverterService : Service() {
     private fun hideAndStop() {
         val view = cardView ?: run { stopSelf(); return }
         cardView = null
+        posAnimator?.cancel()
         hideKeyboard(input)
+        hideKeyboard(rateEdit)
         try {
             view.animate().alpha(0f).setDuration(100).withEndAction {
                 try { wm.removeView(view) } catch (_: Exception) {}
@@ -191,20 +202,22 @@ class ConverterService : Service() {
 
     // ---------- foco / teclado ----------
 
-    private fun setWindowFocusable(focusable: Boolean) {
-        val v = cardView ?: return
-        val p = params ?: return
-        if (windowFocusable == focusable) return
-        windowFocusable = focusable
-        if (focusable) p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-        else p.flags = p.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        try { wm.updateViewLayout(v, p) } catch (_: Exception) {}
+    /** Esconde el teclado y quita el foco de los campos, dejando el foco en la tarjeta. */
+    private fun hideKeyboardAndUnfocus() {
+        hideKeyboard(input)
+        hideKeyboard(rateEdit)
+        input?.clearFocus()
+        rateEdit?.clearFocus() // si era el editor del cambio, su listener lo guarda y lo cierra
+        cardView?.requestFocus()
     }
 
-    private fun syncWindowFocusable() {
-        val editing = (input?.hasFocus() == true) ||
+    /** Primera «atrás»: esconde teclado / cierra editor. Segunda: cierra la tarjeta. */
+    private fun onBackKey(code: Int, ev: KeyEvent): Boolean {
+        if (code != KeyEvent.KEYCODE_BACK || ev.action != KeyEvent.ACTION_DOWN) return false
+        val editing = input?.hasFocus() == true ||
             (rateEdit?.visibility == View.VISIBLE && rateEdit?.hasFocus() == true)
-        setWindowFocusable(editing)
+        if (editing) hideKeyboardAndUnfocus() else hideAndStop()
+        return true
     }
 
     private fun showKeyboard(view: View?) {
@@ -227,20 +240,16 @@ class ConverterService : Service() {
         })
         edit.setOnTouchListener { _, ev ->
             if (ev.action == MotionEvent.ACTION_DOWN) {
-                setWindowFocusable(true)
                 edit.requestFocus()
-                setWindowFocusable(true) // por si el cambio de foco lo ajustó entretanto
                 showKeyboard(edit)
             }
             false
         }
         edit.setOnEditorActionListener { _, _, _ ->
-            hideKeyboard(edit)
-            edit.clearFocus()
-            setWindowFocusable(false)
+            hideKeyboardAndUnfocus()
             true
         }
-        edit.setOnFocusChangeListener { _, hasFocus -> if (!hasFocus) syncWindowFocusable() }
+        edit.setOnKeyListener { _, code, ev -> onBackKey(code, ev) }
     }
 
     // ---------- edición manual del cambio ----------
@@ -252,20 +261,18 @@ class ConverterService : Service() {
             edit.setText(nf.format(rate))
             txt.visibility = View.GONE
             edit.visibility = View.VISIBLE
-            setWindowFocusable(true)
             edit.requestFocus()
             edit.setSelection(edit.text?.length ?: 0)
             showKeyboard(edit)
         }
         edit.setOnTouchListener { _, ev ->
             if (ev.action == MotionEvent.ACTION_DOWN) {
-                setWindowFocusable(true)
                 edit.requestFocus()
-                setWindowFocusable(true) // por si el cambio de foco lo ajustó entretanto
                 showKeyboard(edit)
             }
             false
         }
+        edit.setOnKeyListener { _, code, ev -> onBackKey(code, ev) }
         edit.setOnEditorActionListener { _, _, _ ->
             saveRateFromEditor()
             true
@@ -286,7 +293,7 @@ class ConverterService : Service() {
         hideKeyboard(edit)
         edit.clearFocus()
         refresh()
-        syncWindowFocusable()
+        cardView?.requestFocus()
     }
 
     private fun parseRate(raw: String): Double? {
@@ -311,6 +318,7 @@ class ConverterService : Service() {
             MotionEvent.ACTION_DOWN -> {
                 downRawX = ev.rawX; downRawY = ev.rawY
                 downParamX = p.x; downParamY = p.y
+                posAnimator?.cancel()
                 view.animate().cancel()
                 view.alpha = 1f
                 velocityTracker?.recycle()
@@ -346,13 +354,30 @@ class ConverterService : Service() {
                 if (ev.actionMasked == MotionEvent.ACTION_UP && (abs(dx) > distClose || flickClose)) {
                     hideAndStop()
                 } else {
-                    view.alpha = 1f
-                    prefs.edit().putInt("pos_x", p.x).putInt("pos_y", p.y).apply()
+                    snapBackToTop() // sin umbral lateral: vuelve a su sitio fijo, arriba
                 }
                 return true
             }
         }
         return true
+    }
+
+    private fun snapBackToTop() {
+        val v = cardView ?: return
+        val p = params ?: return
+        posAnimator?.cancel()
+        val fromX = p.x; val fromY = p.y; val fromAlpha = v.alpha
+        val anim = ValueAnimator.ofFloat(0f, 1f).setDuration(160)
+        anim.addUpdateListener { a ->
+            if (cardView !== v) { a.cancel(); return@addUpdateListener }
+            val t = a.animatedValue as Float
+            p.x = (fromX + (fixedX - fromX) * t).toInt()
+            p.y = (fromY + (fixedY - fromY) * t).toInt()
+            try { wm.updateViewLayout(v, p) } catch (_: Exception) {}
+            v.alpha = fromAlpha + (1f - fromAlpha) * t
+        }
+        posAnimator = anim
+        anim.start()
     }
 
     // ---------- conversión y cambio de divisas ----------
