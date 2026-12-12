@@ -6,8 +6,11 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
 import android.os.Build
@@ -27,6 +30,7 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.TextView
+import android.widget.Toast
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -67,6 +71,7 @@ class ConverterService : Service() {
     private var eurToAud = false // false: AUD → EUR · true: EUR → AUD
     private var fixedX = 0
     private var fixedY = 0
+    private var cardWidthPx = 0
     private var posAnimator: ValueAnimator? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -89,6 +94,30 @@ class ConverterService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val v = cardView ?: return
+        val p = params ?: return
+        posAnimator?.cancel()
+        val density = resources.displayMetrics.density
+        cardWidthPx = computeCardWidthPx(resources.displayMetrics.widthPixels, density)
+        fixedX = (resources.displayMetrics.widthPixels - cardWidthPx) / 2
+        fixedY = statusBarHeightPx() + (8 * density).toInt()
+        p.width = cardWidthPx
+        p.x = fixedX
+        p.y = fixedY
+        try { wm.updateViewLayout(v, p) } catch (_: Exception) {}
+    }
+
+    private fun computeCardWidthPx(screenW: Int, density: Float): Int {
+        val marginPx = (16 * density).toInt()
+        return (screenW - marginPx * 2).coerceAtMost((480 * density).toInt())
+    }
+
+    private fun statusBarHeightPx(): Int =
+        resources.getIdentifier("status_bar_height", "dimen", "android")
+            .let { if (it > 0) resources.getDimensionPixelSize(it) else 0 }
+
     override fun onDestroy() {
         posAnimator?.cancel()
         cardView?.let { v ->
@@ -105,8 +134,8 @@ class ConverterService : Service() {
         if (!Settings.canDrawOverlays(this)) { stopSelf(); return }
 
         val density = resources.displayMetrics.density
-        val marginPx = (16 * density).toInt()
-        val widthPx = resources.displayMetrics.widthPixels - marginPx * 2
+        val widthPx = computeCardWidthPx(resources.displayMetrics.widthPixels, density)
+        cardWidthPx = widthPx
 
         val view = LayoutInflater.from(this).inflate(R.layout.overlay_converter, null)
         input = view.findViewById(R.id.input)
@@ -121,8 +150,10 @@ class ConverterService : Service() {
 
         wireInput(input!!)
         wireRateEditor()
+        prefs.getString("last_input", null)?.takeIf { it.isNotEmpty() }?.let { input!!.setText(it) }
         applyDirectionLabels()
         refresh()
+        out?.setOnClickListener { copyResult() }
         closeBtn.setOnClickListener { hideAndStop() }
         hideKbdBtn.setOnClickListener { hideKeyboardAndUnfocus() }
         swapArrow.setOnClickListener { swapDirection() }
@@ -148,10 +179,8 @@ class ConverterService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         )
-        val statusBarH = resources.getIdentifier("status_bar_height", "dimen", "android")
-            .let { if (it > 0) resources.getDimensionPixelSize(it) else 0 }
-        fixedX = marginPx
-        fixedY = statusBarH + (8 * density).toInt()
+        fixedX = (resources.displayMetrics.widthPixels - widthPx) / 2
+        fixedY = statusBarHeightPx() + (8 * density).toInt()
         p.gravity = Gravity.TOP or Gravity.START
         p.x = fixedX
         p.y = fixedY
@@ -176,6 +205,7 @@ class ConverterService : Service() {
         view.post {
             if (cardView == view) {
                 input?.requestFocus()
+                input?.setSelection(0, input?.text?.length ?: 0) // la cantidad anterior se sobrescribe al teclear
                 showKeyboard(input)
             }
         }
@@ -234,7 +264,10 @@ class ConverterService : Service() {
 
     private fun wireInput(edit: EditText) {
         edit.addTextChangedListener(object : TextWatcher {
-            override fun afterTextChanged(s: Editable?) = refresh()
+            override fun afterTextChanged(s: Editable?) {
+                prefs.edit().putString("last_input", s?.toString().orEmpty()).apply()
+                refresh()
+            }
             override fun beforeTextChanged(s: CharSequence?, a: Int, c: Int, d: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, c: Int, d: Int) {}
         })
@@ -287,6 +320,8 @@ class ConverterService : Service() {
         if (parsed != null && parsed > 0) {
             rate = parsed
             prefs.edit().putFloat("rate", parsed.toFloat()).apply()
+        } else if (edit.text?.isNotBlank() == true) {
+            Toast.makeText(this, "Cambio no válido: usa un número mayor que cero.", Toast.LENGTH_SHORT).show()
         }
         edit.visibility = View.GONE
         rateTxt?.visibility = View.VISIBLE
@@ -410,6 +445,15 @@ class ConverterService : Service() {
         var s = raw.trim().replace(" ", "")
         if (s.contains(',')) s = s.replace(".", "").replace(',', '.')
         return s.toDoubleOrNull()
+    }
+
+    private fun copyResult() {
+        val result = out?.text?.toString().orEmpty()
+        if (result.isEmpty()) return
+        val plain = parseEsNumber(result)?.let { nfPlain.format(it) } ?: result
+        val cm = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("conversor", plain))
+        Toast.makeText(this, "Copiado: $plain ${if (eurToAud) "A$" else "€"}", Toast.LENGTH_SHORT).show()
     }
 
     private fun refresh() {
