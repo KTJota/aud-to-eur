@@ -57,6 +57,9 @@ class ConverterService : Service() {
     private val nfPlain: NumberFormat = NumberFormat.getInstance(Locale("es", "ES")).apply {
         minimumFractionDigits = 2; maximumFractionDigits = 2; isGroupingUsed = false
     }
+    private val nfRate: NumberFormat = NumberFormat.getInstance(Locale("es", "ES")).apply {
+        minimumFractionDigits = 3; maximumFractionDigits = 3; isGroupingUsed = false
+    }
 
     private var rate = DEFAULT_RATE
     private var cardView: View? = null
@@ -306,7 +309,7 @@ class ConverterService : Service() {
         txt.setOnClickListener {
             // Se edita el valor que se muestra: en modo invertido es 1/cambio (€ por A$).
             val shown = if (eurToAud && rate > 0) 1.0 / rate else rate
-            edit.setText(nf.format(shown))
+            edit.setText(nfRate.format(shown))
             txt.visibility = View.GONE
             edit.visibility = View.VISIBLE
             edit.requestFocus()
@@ -486,7 +489,7 @@ class ConverterService : Service() {
         val a = parseEsNumber(inp.text.toString()) ?: 0.0
         val r = if (rate > 0) rate else DEFAULT_RATE
         outView.text = nf.format(if (eurToAud) a * r else a / r)
-        rateView.text = if (eurToAud) "1 A$ = ${nf.format(1.0 / r)} €" else "1 € = ${nf.format(r)} A$"
+        rateView.text = if (eurToAud) "1 A$ = ${nfRate.format(1.0 / r)} €" else "1 € = ${nfRate.format(r)} A$"
     }
 
     private fun fetchRate() {

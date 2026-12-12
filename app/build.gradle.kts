@@ -18,3 +18,12 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+android {
+    applicationVariants.all {
+        outputs.all {
+            if (this is com.android.build.gradle.internal.api.ApkVariantOutputImpl) {
+                outputFileName = "currency-converter.apk"
+            }
+        }
+    }
+}
