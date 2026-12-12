@@ -24,6 +24,7 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.WindowInsets
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -71,6 +72,7 @@ class ConverterService : Service() {
     private var leftLabel: TextView? = null
     private var rightLabel: TextView? = null
     private var eurToAud = false // false: AUD → EUR · true: EUR → AUD
+    private var imeVisibleInsets: Boolean? = null
     private var fixedX = 0
     private var fixedY = 0
     private var cardWidthPx = 0
@@ -197,6 +199,13 @@ class ConverterService : Service() {
             return
         }
         cardView = view
+        imeVisibleInsets = null
+        if (Build.VERSION.SDK_INT >= 30) {
+            view.setOnApplyWindowInsetsListener { _, insets ->
+                imeVisibleInsets = insets.isVisible(WindowInsets.Type.ime())
+                insets
+            }
+        }
         if (animationsEnabled()) {
             view.pivotX = view.measuredWidth / 2f
             view.pivotY = view.measuredHeight / 2f
@@ -256,13 +265,24 @@ class ConverterService : Service() {
     private fun animationsEnabled(): Boolean =
         Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
 
-    /** Primera «atrás» (o Esc): esconde teclado / cierra editor. Segunda: cierra la tarjeta. */
+    private fun isKeyboardUp(): Boolean {
+        imeVisibleInsets?.let { return it }
+        // Android < 11 (sin insets de IME): teclado activo sobre el campo enfocado.
+        val focused = input?.hasFocus() == true || rateEdit?.hasFocus() == true
+        if (!focused) return false
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return false
+        return imm.isActive()
+    }
+
+    /** Primera «atrás» (o Esc): esconde teclado / cierra editor. Si el teclado ya no está, cierra. */
     private fun onBackKey(code: Int, ev: KeyEvent): Boolean {
         if (code != KeyEvent.KEYCODE_BACK && code != KeyEvent.KEYCODE_ESCAPE) return false
         if (ev.action != KeyEvent.ACTION_DOWN) return false
-        val editing = input?.hasFocus() == true ||
-            (rateEdit?.visibility == View.VISIBLE && rateEdit?.hasFocus() == true)
-        if (editing) hideKeyboardAndUnfocus() else hideAndStop()
+        when {
+            rateEdit?.visibility == View.VISIBLE -> saveRateFromEditor()
+            isKeyboardUp() -> hideKeyboardAndUnfocus()
+            else -> hideAndStop()
+        }
         return true
     }
 
@@ -274,6 +294,7 @@ class ConverterService : Service() {
 
     private fun hideKeyboard(view: View?) {
         view ?: return
+        imeVisibleInsets = false
         val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
         imm.hideSoftInputFromWindow(view.windowToken, 0)
     }
