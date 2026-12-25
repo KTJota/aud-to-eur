@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only there when something needs saying, with what to do about it. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/notice"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:minHeight="44dp"
+    android:orientation="horizontal"
+    android:paddingStart="8dp"
+    android:visibility="gone">
+    <TextView
+        android:id="@+id/noticeTxt"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:accessibilityLiveRegion="polite"
+        android:textColor="@color/caution"
+        android:textSize="13sp" />
+    <Button
+        android:id="@+id/noticeBtn"
+        style="@style/TextButton" />
+</LinearLayout>

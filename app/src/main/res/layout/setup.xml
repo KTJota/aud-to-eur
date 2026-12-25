@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/setup"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+    <LinearLayout
+        android:id="@+id/setupBody"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityHeading="true"
+            android:fontFamily="sans-serif-medium"
+            android:text="@string/setup_title"
+            android:textColor="@color/ink"
+            android:textSize="24sp"
+            tools:targetApi="28" />
+
+        <TextView
+            style="@style/SetupStep"
+            android:layout_marginTop="32dp"
+            android:text="@string/setup_overlay" />
+        <TextView
+            android:id="@+id/overlayHint"
+            style="@style/SetupHint"
+            android:text="@string/setup_overlay_hint" />
+        <Button
+            android:id="@+id/overlayBtn"
+            style="@style/FilledButton"
+            android:layout_marginTop="12dp"
+            android:text="@string/setup_overlay_button" />
+
+        <TextView
+            style="@style/SetupStep"
+            android:layout_marginTop="28dp"
+            android:text="@string/setup_tile" />
+        <TextView
+            android:id="@+id/tileHint"
+            style="@style/SetupHint"
+            android:text="@string/setup_tile_hint" />
+        <Button
+            android:id="@+id/tileBtn"
+            style="@style/TextButton"
+            android:layout_marginStart="-12dp"
+            android:text="@string/setup_tile_button" />
+
+        <Button
+            android:id="@+id/openBtn"
+            style="@style/FilledButton"
+            android:layout_marginTop="32dp"
+            android:text="@string/setup_open"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>
