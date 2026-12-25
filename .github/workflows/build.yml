@@ -15,7 +15,7 @@ jobs:
       - run: ./gradlew testDebugUnitTest lintDebug assembleRelease
       - uses: actions/upload-artifact@v7
         with:
-          name: aud-eur-apk
+          name: currency-converter-apk
           path: app/build/outputs/apk/release/currency-converter.apk
 
   # The same APK on a real Android, with pictures of what it does.
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
-        with: { name: aud-eur-apk, path: apk }
+        with: { name: currency-converter-apk, path: apk }
       - name: Let the emulator use the hardware
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

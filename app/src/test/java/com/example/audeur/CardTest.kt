@@ -11,6 +11,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.ListView
 import android.widget.TextView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,17 +38,23 @@ class CardTest {
     private var bankDay = LocalDate.now()
     private var online = true
     private var closed = 0
+    private var pairChanges = 0
     private lateinit var frame: CardFrame
     private lateinit var card: ConverterCard
+
+    private fun table() = RateTable(
+        mapOf("EUR" to "1", "AUD" to "1.6412", "THB" to "36.354", "JPY" to "173.06", "IDR" to "19696")
+            .mapValues { RateTable.Quote(it.value.toBigDecimal(), bankDay) }
+    )
 
     private fun open(refresh: Boolean = true) {
         val rates = RateBook(
             prefs,
-            fetch = { if (online) DatedRate(Rate("1.6412".toBigDecimal()), bankDay) else throw IOException() },
+            fetch = { if (online) table() else throw IOException() },
             background = Executor { it.run() }, main = Executor { it.run() },
         )
         frame = CardFrame(app).apply { setPadding(24, 12, 24, 24) }
-        card = ConverterCard(app, prefs, rates, frame) { closed++ }
+        card = ConverterCard(app, prefs, rates, frame, onPairChange = { pairChanges++ }) { closed++ }
         frame.addView(card.view)
         frame.onSwipedAway = { closed++ }
         if (refresh) rates.refresh()
@@ -64,13 +71,13 @@ class CardTest {
             frame.layout(0, 0, width, frame.measuredHeight)
             shadowOf(Looper.getMainLooper()).idle()
             // What Android does before drawing: fields scroll their text into place.
-            for (id in listOf(R.id.input, R.id.rateEdit)) find<View>(id).viewTreeObserver.dispatchOnPreDraw()
+            for (id in listOf(R.id.topField, R.id.bottomField, R.id.rateEdit)) find<View>(id).viewTreeObserver.dispatchOnPreDraw()
         }
     }
 
     private fun <T : View> find(id: Int): T = frame.findViewById(id)
     private fun text(id: Int) = find<TextView>(id).text.toString()
-    private fun type(text: String, id: Int = R.id.input) = find<EditText>(id).run { setText(""); append(text) }
+    private fun type(text: String, id: Int = R.id.topField) = find<EditText>(id).run { setText(""); append(text) }
     private fun tap(id: Int) = find<View>(id).performClick()
     private fun visible(id: Int) = find<View>(id).visibility == View.VISIBLE
     private fun done(id: Int) = find<EditText>(id).onEditorAction(EditorInfo.IME_ACTION_DONE)
@@ -78,55 +85,89 @@ class CardTest {
     @Test fun `answers as you type`() {
         open()
         type("1234.5")
-        assertEquals("1234,5", text(R.id.input))
-        assertEquals("752,19 €", text(R.id.out))
-        assertEquals("1 A$ = 0,609 €", text(R.id.rateTxt))
-        assertTrue(text(R.id.statusTxt).startsWith("BCE, "))
+        assertEquals("1234,5", text(R.id.topField))
+        assertEquals("752,19", text(R.id.bottomField))
+        assertEquals("1 AUD = 0,609 EUR", text(R.id.rateTxt))
+        assertTrue(text(R.id.statusTxt).startsWith("Oficial, "))
         assertFalse(visible(R.id.notice))
     }
 
     @Test @Config(qualifiers = "en") fun `speaks English`() {
         open()
         type("1234.5")
-        assertEquals("752.19 €", text(R.id.out))
-        assertTrue(text(R.id.statusTxt).startsWith("ECB, "))
+        assertEquals("752.19", text(R.id.bottomField))
+        assertTrue(text(R.id.statusTxt).startsWith("Official, "))
+    }
+
+    @Test fun `the other amount can be typed too`() {
+        open()
+        type("100000")
+        assertEquals("60.931,03", text(R.id.bottomField))
+        find<View>(R.id.bottomField).requestFocus()
+        assertEquals("60931,03", text(R.id.bottomField)) // ready to be edited
+        assertEquals("100000", text(R.id.topField))
+        type("100", R.id.bottomField)
+        assertEquals("164,12", text(R.id.topField))
+        open()
+        assertEquals("164,12 100", text(R.id.topField) + " " + text(R.id.bottomField))
     }
 
     @Test fun `opens ready to type over what was there`() {
         open()
         type("100")
         card.focusAmount()
-        val field = find<EditText>(R.id.input)
+        val field = find<EditText>(R.id.topField)
         assertTrue(field.isFocused)
         assertEquals(0 to 3, field.selectionStart to field.selectionEnd)
         tap(R.id.rateBox)
         assertTrue(find<View>(R.id.rateEdit).isFocused)
     }
 
-    @Test fun `swaps, and remembers both things`() {
+    @Test fun `swaps the currencies, and remembers them`() {
         open()
         type("100")
         tap(R.id.swapBtn)
-        assertEquals("60,93", text(R.id.input))
-        assertEquals("100,00 A$", text(R.id.out))
-        assertEquals("1 € = 1,641 A$", text(R.id.rateTxt))
+        assertEquals("100", text(R.id.topField))
+        assertEquals("164,12", text(R.id.bottomField))
+        assertEquals("1 EUR = 1,641 AUD", text(R.id.rateTxt))
         open()
-        assertEquals("60,93", text(R.id.input))
-        assertEquals("EUR", text(R.id.fromCode))
+        assertEquals("EUR", text(R.id.topCode))
+        assertEquals(1, pairChanges)
     }
 
-    @Test fun `a swapped amount can be longer than a typed one`() {
-        prefs.edit().putBoolean("eur_to_aud", true).apply()
+    private fun choose(button: Int, search: String) {
+        tap(button)
+        assertFalse(visible(R.id.main))
+        find<EditText>(R.id.search).setText(search)
+        val list = find<ListView>(R.id.currencies)
+        list.performItemClick(list, 0, 0)
+        assertTrue(visible(R.id.main))
+    }
+
+    @Test fun `any currency can be chosen on either side`() {
         open()
-        type("999999999")
-        tap(R.id.swapBtn)
-        assertEquals("1641199998,36", text(R.id.input))
+        type("100")
+        choose(R.id.bottomCode, "tailandia")
+        assertEquals("2.215,09", text(R.id.bottomField))
+        choose(R.id.topCode, "yen")
+        assertEquals("1 JPY = 0,210 THB", text(R.id.rateTxt))
+        choose(R.id.bottomCode, "yen")
+        assertEquals("THB JPY", text(R.id.topCode) + " " + text(R.id.bottomCode))
+        assertEquals("476", text(R.id.bottomField)) // yen have no cents
+    }
+
+    @Test fun `back leaves the list without choosing`() {
+        open()
+        tap(R.id.topCode)
+        assertTrue(card.back())
+        assertTrue(visible(R.id.main))
+        assertEquals("AUD", text(R.id.topCode))
     }
 
     @Test fun `copies the plain number`() {
         open()
         type("100000")
-        tap(R.id.resultRow)
+        tap(R.id.bottomAction)
         val clip = app.getSystemService(ClipboardManager::class.java).primaryClip!!
         assertEquals("60931,03", clip.getItemAt(0).text.toString())
     }
@@ -135,11 +176,11 @@ class CardTest {
         online = false
         open()
         type("100")
-        assertEquals("—", text(R.id.out))
+        assertEquals("—", text(R.id.bottomField))
         assertEquals("Reintentar", text(R.id.noticeBtn))
         online = true
         tap(R.id.noticeBtn)
-        assertEquals("60,93 €", text(R.id.out))
+        assertEquals("60,93", text(R.id.bottomField))
         assertFalse(visible(R.id.notice))
     }
 
@@ -147,10 +188,10 @@ class CardTest {
         bankDay = LocalDate.now().minusDays(20)
         open()
         online = false
-        prefs.edit().remove("bank_checked").apply()
+        prefs.edit().remove("table_checked").apply()
         open()
         type("100")
-        assertEquals("60,93 €", text(R.id.out))
+        assertEquals("60,93", text(R.id.bottomField))
         assertTrue(text(R.id.statusTxt).startsWith("Cambio antiguo"))
         assertEquals("Reintentar", text(R.id.noticeBtn))
     }
@@ -162,18 +203,18 @@ class CardTest {
         assertEquals("0,60931", text(R.id.rateEdit))
         type("0.6", R.id.rateEdit)
         done(R.id.rateEdit)
-        assertEquals("60,00 €", text(R.id.out))
+        assertEquals("60,00", text(R.id.bottomField))
         assertTrue(text(R.id.statusTxt).startsWith("Puesto a mano"))
         tap(R.id.rateBox)
         tap(R.id.noticeBtn)
-        assertEquals("60,93 €", text(R.id.out))
+        assertEquals("60,93", text(R.id.bottomField))
     }
 
     @Test fun `looking at the rate does not make it yours`() {
         open()
         tap(R.id.rateBox)
         done(R.id.rateEdit)
-        assertTrue(text(R.id.statusTxt).startsWith("BCE"))
+        assertTrue(text(R.id.statusTxt).startsWith("Oficial"))
     }
 
     @Test fun `a rate of zero is not accepted`() {
@@ -207,7 +248,7 @@ class CardTest {
         type("0", R.id.rateEdit)
         assertTrue(card.back())
         assertFalse(visible(R.id.rateEditor))
-        assertTrue(text(R.id.statusTxt).startsWith("BCE"))
+        assertTrue(text(R.id.statusTxt).startsWith("Oficial"))
         assertFalse(card.back())
     }
 
@@ -232,18 +273,19 @@ class CardTest {
 
     /** Everything tapped is at least 44 dp, and no figure is cut, down to 320 dp. */
     private fun fits() {
-        prefs.edit().putBoolean("eur_to_aud", true).apply()
+        PairMemory(prefs).save("EUR", "IDR")
         open()
         type("123456789,12")
         card.keyboardUp = true
         layOut()
         val dp = app.resources.displayMetrics.density
-        for (id in listOf(R.id.closeBtn, R.id.swapBtn, R.id.hideKbdBtn, R.id.resultRow, R.id.rateBox, R.id.input)) {
+        for (id in listOf(R.id.closeBtn, R.id.swapBtn, R.id.topAction, R.id.bottomAction, R.id.rateBox,
+            R.id.topCode, R.id.bottomCode, R.id.topField, R.id.bottomField)) {
             val v = find<View>(id)
             assertTrue("${app.resources.getResourceEntryName(id)} ${v.width / dp}x${v.height / dp}",
                 v.width >= 44 * dp && v.height >= 44 * dp)
         }
-        for (id in listOf(R.id.input, R.id.out, R.id.rateTxt, R.id.statusTxt)) {
+        for (id in listOf(R.id.topField, R.id.bottomField, R.id.rateTxt, R.id.statusTxt, R.id.topCode)) {
             val v = find<TextView>(id)
             val room = v.width - v.compoundPaddingLeft - v.compoundPaddingRight
             val name = app.resources.getResourceEntryName(id)
@@ -285,10 +327,13 @@ class CardTest {
         open(); type("100"); shot("1-usual")
         type("123456789,12"); card.keyboardUp = true; shot("2-long")
         tap(R.id.rateBox); type("0,6", R.id.rateEdit); done(R.id.rateEdit); tap(R.id.rateBox); shot("3-own-rate")
+        PairMemory(prefs).save("EUR", "IDR"); open(); type("1234567"); card.keyboardUp = true; shot("6-huge")
+        PairMemory(prefs).save("THB", "JPY"); open(); tap(R.id.topCode); shot("7-list")
+        find<EditText>(R.id.search).setText("dolar"); shot("8-search")
         prefs.edit().clear().apply(); online = false
         open(); type("100"); shot("4-no-rate")
         online = true; bankDay = LocalDate.now().minusDays(20); open()
-        online = false; prefs.edit().remove("bank_checked").apply(); open(); type("100"); shot("5-old")
+        online = false; prefs.edit().remove("table_checked").apply(); open(); type("100"); shot("5-old")
     }
 
     @Test fun `pictures 390 light`() = gallery("390")

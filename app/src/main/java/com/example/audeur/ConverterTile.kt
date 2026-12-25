@@ -10,6 +10,16 @@ import android.service.quicksettings.TileService
 /** The Quick Settings button. */
 class ConverterTile : TileService() {
 
+    override fun onTileAdded() {
+        super.onTileAdded()
+        SetupActivity.rememberTile(this, added = true)
+    }
+
+    override fun onTileRemoved() {
+        super.onTileRemoved()
+        SetupActivity.rememberTile(this, added = false)
+    }
+
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
@@ -25,7 +35,7 @@ class ConverterTile : TileService() {
     /** Through an activity, because it is what folds the panel: the card opens below it. */
     @SuppressLint("StartActivityAndCollapseDeprecated")
     private fun openCard() {
-        val intent = Intent(this, StartActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val intent = StartActivity.toToggle(this)
         if (Build.VERSION.SDK_INT >= 34) {
             startActivityAndCollapse(
                 PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)

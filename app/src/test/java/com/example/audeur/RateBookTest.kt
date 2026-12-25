@@ -2,6 +2,7 @@ package com.example.audeur
 
 import android.content.Context
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -16,8 +17,13 @@ import java.util.concurrent.Executor
 class RateBookTest {
     private val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("t", Context.MODE_PRIVATE)
     private val today = LocalDate.of(2026, 12, 25)
-    private val bank = DatedRate(Rate("1.6412".toBigDecimal()), today.minusDays(1))
-    private var answer: () -> DatedRate = { bank }
+    private val yesterday = today.minusDays(1)
+    private val json = """[
+        {"date":"2026-12-24","base":"EUR","quote":"AUD","rate":1.6435},
+        {"date":"2026-12-24","base":"EUR","quote":"THB","rate":36.354},
+        {"date":"2026-12-24","base":"EUR","quote":"BTC","rate":2.2392e-05},
+        {"date":"2026-12-24","base":"EUR","quote":"XAU","rate":0.00029561}]"""
+    private var answer: () -> RateTable = { OfficialRates.parse(json) }
     private var asked = 0
     private var clock = 1_000_000_000L
 
@@ -27,58 +33,77 @@ class RateBookTest {
         now = { clock }, today = { today },
     )
 
-    @Test fun `reads the bank's answer`() {
-        val json = """{"amount":1.0,"base":"EUR","date":"2026-12-24","rates":{"AUD":1.6412}}"""
-        assertEquals(bank, BankRates.parse(json))
+    private fun RateBook.shown(from: String, to: String) =
+        rate(from, to)?.let { NumberStyle('.').rate(it.value) }
+
+    @Test fun `reads the answer, without gold or cryptocurrencies`() {
+        val table = OfficialRates.parse(json)
+        assertEquals(setOf("EUR", "AUD", "THB"), table.perEuro.keys)
+        assertEquals(yesterday, table.between("EUR", "AUD")!!.date)
     }
 
-    @Test fun `an answer that is not a rate is an error`() {
-        for (bad in listOf("<html>", "{}", """{"date":"2026-12-24","rates":{"AUD":0}}""")) {
-            assertThrows(Exception::class.java) { BankRates.parse(bad) }
+    @Test fun `an answer that is not rates is an error`() {
+        for (bad in listOf("<html>", "[]", "{}", """[{"date":"2026-12-24","base":"EUR","quote":"AUD","rate":0}]""")) {
+            assertThrows(bad, Exception::class.java) { OfficialRates.parse(bad) }
         }
     }
 
     @Test fun `offline the first time there is no rate, not a made up one`() {
         answer = { throw IOException() }
         val book = book().apply { refresh() }
-        assertNull(book.rate)
-        assertEquals(RateStatus.Missing(loading = false), book.status)
+        assertNull(book.rate("AUD", "EUR"))
+        assertEquals(RateStatus.Missing(loading = false), book.status("AUD", "EUR"))
     }
 
-    @Test fun `offline later the last rate stays, and says so`() {
+    @Test fun `offline later every pair still works, and says so`() {
         book().refresh()
         clock += 3_600_000
         answer = { throw IOException() }
         val book = book().apply { refresh() }
-        assertEquals(bank.rate, book.rate)
-        assertEquals(RateStatus.Bank(bank.date, failed = true, old = false), book.status)
+        assertEquals("0.608", book.shown("AUD", "EUR"))
+        assertEquals("22.120", book.shown("AUD", "THB"))
+        assertEquals(RateStatus.Official(yesterday, failed = true, old = false), book.status("THB", "AUD"))
     }
 
     @Test fun `does not ask again within a quarter of an hour, unless told to`() {
-        book().refresh()
+        var done = 0
+        book().refresh { done++ }
         clock += 60_000
-        book().refresh()
+        book().refresh { done++ }
         assertEquals(1, asked)
-        book().refresh(force = true)
+        book().refresh(force = true) { done++ }
         assertEquals(2, asked)
         clock += 15 * 60_000
-        book().refresh()
+        book().refresh { done++ }
         assertEquals(3, asked)
+        assertEquals(4, done)
     }
 
-    @Test fun `your own rate survives the bank's until you give it up`() {
-        val own = Rate("0.6".toBigDecimal(), perEuro = false)
-        book().useOwn(own)
-        val book = book().apply { refresh() }
-        assertEquals(own, book.rate)
-        assertEquals(RateStatus.Manual(today), book.status)
-        book.useBank()
-        assertEquals(bank.rate, book.rate)
-        assertEquals(bank.rate, book().rate)
+    @Test fun `your own rate is for its pair, both ways, until you give it up`() {
+        book().apply { refresh() }.useOwn(Rate("AUD", "EUR", "0.6".toBigDecimal(), "1".toBigDecimal()))
+        val book = book()
+        assertEquals("0.600", book.shown("AUD", "EUR"))
+        assertEquals("1.667", book.shown("EUR", "AUD"))
+        assertEquals("22.120", book.shown("AUD", "THB"))
+        assertEquals(RateStatus.Own(today), book.status("EUR", "AUD"))
+        book.useOwn(Rate("EUR", "AUD", "2".toBigDecimal(), "1".toBigDecimal()))
+        assertEquals("0.500", book().shown("AUD", "EUR"))
+        book.useOfficial("AUD", "EUR")
+        assertEquals("0.608", book().shown("AUD", "EUR"))
     }
 
     @Test fun `a damaged note is as good as none`() {
-        prefs.edit().putString("bank", "1.6|eur").putString("manual", "x|eur|2026-12-24").apply()
-        assertNull(book().rate)
+        prefs.edit().putString("table", "AUD|1.6").putString("own_AUD_EUR", "x|2026-12-24").apply()
+        assertNull(book().rate("AUD", "EUR"))
+        assertNotNull(book().apply { refresh() }.rate("AUD", "EUR"))
+    }
+
+    @Test fun `remembers the pair, and the direction from version 2`() {
+        assertEquals("AUD EUR", PairMemory(prefs).run { "$top $bottom" })
+        prefs.edit().putBoolean("eur_to_aud", true).apply()
+        assertEquals("EUR AUD", PairMemory(prefs).run { "$top $bottom" })
+        for (code in listOf("THB", "JPY", "CNY", "USD", "GBP", "CHF")) PairMemory(prefs).save(code, "EUR")
+        assertEquals("CHF EUR", PairMemory(prefs).run { "$top $bottom" })
+        assertEquals(listOf("CHF", "EUR", "GBP", "USD", "CNY", "JPY"), PairMemory(prefs).recent)
     }
 }

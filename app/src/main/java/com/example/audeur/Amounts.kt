@@ -1,6 +1,7 @@
 package com.example.audeur
 
 import java.math.BigDecimal
+import java.math.MathContext
 import java.math.RoundingMode
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
@@ -18,23 +19,44 @@ data class NumberStyle(val decimal: Char) {
         }
     ).also { it.roundingMode = RoundingMode.HALF_UP }
 
-    /** To be read: thousands grouped, two decimals. */
-    fun money(value: BigDecimal): String = formatter("#,##0.00").format(value)
+    private fun formatter(whole: String, decimals: Int) =
+        formatter(if (decimals == 0) whole else whole + "." + "0".repeat(decimals))
 
-    /** To be typed over or pasted elsewhere: no grouping, two decimals. */
-    fun plain(value: BigDecimal): String = formatter("0.00").format(value)
+    /** To be read: thousands grouped, with the [decimals] its currency has. */
+    fun money(value: BigDecimal, decimals: Int): String =
+        formatter("#,##0", enough(value, decimals, significant = 2)).format(value)
 
-    fun rate(value: BigDecimal): String = formatter("0.000").format(value)
+    /** To be typed over or pasted elsewhere: the same without grouping. */
+    fun plain(value: BigDecimal, decimals: Int): String =
+        formatter("0", enough(value, decimals, significant = 2)).format(value)
 
-    /** The rate with everything it has, for its editor. */
-    fun fullRate(value: BigDecimal): String = formatter("0.000###").format(value)
+    /** 0,609 · 0,00578 · 19.696,00 */
+    fun rate(value: BigDecimal): String {
+        val decimals = if (value >= HUNDRED) 2 else 3
+        val places = value.precision().let { significant -> 3 - (significant - value.scale()) }
+        return formatter("#,##0", maxOf(decimals, places)).format(value)
+    }
+
+    /** The rate with everything useful it has, for its editor. */
+    fun fullRate(value: BigDecimal): String =
+        formatter("0.000#######").format(value.round(MathContext(6, RoundingMode.HALF_UP)))
+
+    /** Ten rupiahs are not zero euros: a figure too small for its currency shows more decimals. */
+    private fun enough(value: BigDecimal, decimals: Int, significant: Int): Int {
+        if (value.signum() == 0 || value >= BigDecimal.ONE.movePointLeft(decimals)) return decimals
+        return maxOf(decimals, significant - (value.precision() - value.scale()))
+    }
+
+    private companion object {
+        val HUNDRED: BigDecimal = BigDecimal(100)
+    }
 }
 
 /** What fits in a field. */
 data class FieldLimits(val integers: Int, val decimals: Int) {
     companion object {
-        val AMOUNT = FieldLimits(integers = 9, decimals = 2)
-        val RATE = FieldLimits(integers = 4, decimals = 6)
+        val AMOUNT = FieldLimits(integers = 12, decimals = 3)
+        val RATE = FieldLimits(integers = 9, decimals = 10)
     }
 }
 

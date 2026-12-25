@@ -2,8 +2,10 @@ package com.example.audeur
 
 import android.app.Activity
 import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.Uri
@@ -12,13 +14,25 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.view.WindowInsets
-import android.widget.Button
 import android.widget.TextView
 
-/** The first steps: the permission to float over other apps, and the Quick Settings button. */
+/**
+ * The first steps: the permission to float over other apps, and the ways
+ * to have it at hand, the widget and the Quick Settings button.
+ */
 class SetupActivity : Activity() {
 
-    private var tileAdded = false
+    companion object {
+        private const val TILE = "tile_added"
+        private const val SEEN = "setup_seen"
+
+        private fun prefs(context: Context) = RateBook.prefs(context)
+
+        fun wasSeen(context: Context) = prefs(context).getBoolean(SEEN, false)
+
+        fun rememberTile(context: Context, added: Boolean) =
+            prefs(context).edit().putBoolean(TILE, added).apply()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,9 +47,10 @@ class SetupActivity : Activity() {
             }
         }
         findViewById<View>(R.id.overlayBtn).setOnClickListener { askForOverlay() }
+        findViewById<View>(R.id.widgetBtn).setOnClickListener { askForWidget() }
         findViewById<View>(R.id.tileBtn).setOnClickListener { askForTile() }
         findViewById<View>(R.id.openBtn).setOnClickListener {
-            if (!ConverterService.isOpen) ConverterService.toggle(this)
+            ConverterService.toggle(this, onlyOpen = true)
             finish()
         }
     }
@@ -45,22 +60,37 @@ class SetupActivity : Activity() {
         render()
     }
 
+    override fun onPause() {
+        super.onPause()
+        if (Settings.canDrawOverlays(this)) prefs(this).edit().putBoolean(SEEN, true).apply()
+    }
+
     private fun render() {
         val allowed = Settings.canDrawOverlays(this)
-        val canAsk = Build.VERSION.SDK_INT >= 33
-        findViewById<View>(R.id.overlayBtn).visibility = if (allowed) View.GONE else View.VISIBLE
-        findViewById<TextView>(R.id.overlayHint)
-            .setText(if (allowed) R.string.setup_done else R.string.setup_overlay_hint)
-        findViewById<TextView>(R.id.tileHint).setText(
-            when {
-                tileAdded -> R.string.setup_done
-                canAsk -> R.string.setup_tile_hint_ask
-                else -> R.string.setup_tile_hint
-            }
-        )
-        findViewById<Button>(R.id.tileBtn).visibility =
-            if (canAsk && !tileAdded) View.VISIBLE else View.GONE
+        step(R.id.overlayHint, R.id.overlayBtn, done = allowed, canAsk = true,
+            askHint = R.string.setup_overlay_hint, handHint = R.string.setup_overlay_hint)
+        step(R.id.widgetHint, R.id.widgetBtn, done = ConverterWidget.isPlaced(this),
+            canAsk = getSystemService(AppWidgetManager::class.java).isRequestPinAppWidgetSupported,
+            askHint = R.string.setup_widget_hint_ask, handHint = R.string.setup_widget_hint)
+        step(R.id.tileHint, R.id.tileBtn, done = prefs(this).getBoolean(TILE, false),
+            canAsk = Build.VERSION.SDK_INT >= 33,
+            askHint = R.string.setup_tile_hint_ask, handHint = R.string.setup_tile_hint)
         findViewById<View>(R.id.openBtn).visibility = if (allowed) View.VISIBLE else View.GONE
+    }
+
+    /** Either done, or a button that asks Android, or how to do it by hand. */
+    private fun step(hint: Int, button: Int, done: Boolean, canAsk: Boolean, askHint: Int, handHint: Int) {
+        findViewById<TextView>(hint).text = getString(
+            if (done) R.string.setup_done else if (canAsk) askHint else handHint,
+            getString(R.string.app_name),
+        )
+        findViewById<View>(button).visibility = if (!done && canAsk) View.VISIBLE else View.GONE
+    }
+
+    private fun askForWidget() {
+        // The answer comes with onResume: that is when the home screen gives way again.
+        getSystemService(AppWidgetManager::class.java)
+            .requestPinAppWidget(ComponentName(this, ConverterWidget::class.java), null, null)
     }
 
     private fun askForOverlay() {
@@ -83,9 +113,9 @@ class SetupActivity : Activity() {
             Icon.createWithResource(this, R.drawable.ic_tile),
             mainExecutor,
         ) { result ->
-            tileAdded = tileAdded ||
-                result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+            if (result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
                 result == StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+            ) rememberTile(this, added = true)
             render()
         }
     }

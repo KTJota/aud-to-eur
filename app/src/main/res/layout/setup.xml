@@ -29,8 +29,7 @@
             android:text="@string/setup_overlay" />
         <TextView
             android:id="@+id/overlayHint"
-            style="@style/SetupHint"
-            android:text="@string/setup_overlay_hint" />
+            style="@style/SetupHint" />
         <Button
             android:id="@+id/overlayBtn"
             style="@style/FilledButton"
@@ -40,11 +39,23 @@
         <TextView
             style="@style/SetupStep"
             android:layout_marginTop="28dp"
+            android:text="@string/setup_widget" />
+        <TextView
+            android:id="@+id/widgetHint"
+            style="@style/SetupHint" />
+        <Button
+            android:id="@+id/widgetBtn"
+            style="@style/TextButton"
+            android:layout_marginStart="-12dp"
+            android:text="@string/setup_widget_button" />
+
+        <TextView
+            style="@style/SetupStep"
+            android:layout_marginTop="28dp"
             android:text="@string/setup_tile" />
         <TextView
             android:id="@+id/tileHint"
-            style="@style/SetupHint"
-            android:text="@string/setup_tile_hint" />
+            style="@style/SetupHint" />
         <Button
             android:id="@+id/tileBtn"
             style="@style/TextButton"

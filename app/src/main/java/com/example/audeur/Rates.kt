@@ -1,31 +1,46 @@
 package com.example.audeur
 
 import java.math.BigDecimal
-import java.math.RoundingMode
+import java.math.MathContext
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
 /**
- * An exchange rate, kept the way it was given: [value] A$ for 1 € when [perEuro],
- * € for 1 A$ otherwise. Inverting it to store it would lose cents.
+ * What one unit of [from] is worth in [to]: [top] / [bottom]. Kept as a fraction, because
+ * dividing first and multiplying later loses cents.
  */
-data class Rate(val value: BigDecimal, val perEuro: Boolean = true) {
+class Rate(val from: String, val to: String, private val top: BigDecimal, private val bottom: BigDecimal) {
 
     init {
-        require(value.signum() > 0) { "a rate is more than zero" }
+        require(top.signum() > 0 && bottom.signum() > 0) { "a rate is more than zero" }
     }
 
-    /** Rounded to the cent, halves up. */
-    fun convert(amount: BigDecimal, eurToAud: Boolean): BigDecimal =
-        if (eurToAud == perEuro) (amount * value).setScale(2, RoundingMode.HALF_UP)
-        else amount.divide(value, 2, RoundingMode.HALF_UP)
+    val value: BigDecimal get() = top.divide(bottom, MathContext.DECIMAL64)
 
-    /** What one unit of the currency being typed is worth. */
-    fun perUnit(eurToAud: Boolean): BigDecimal =
-        if (eurToAud == perEuro) value else BigDecimal.ONE.divide(value, 6, RoundingMode.HALF_UP)
+    fun reversed() = Rate(to, from, bottom, top)
+
+    /** Not rounded: how many decimals to show depends on the currency. */
+    fun convert(amount: BigDecimal): BigDecimal =
+        (amount * top).divide(bottom, MathContext.DECIMAL128)
 }
 
 data class DatedRate(val rate: Rate, val date: LocalDate)
+
+/** What a euro is worth in each currency, and from which day each figure is. */
+data class RateTable(val perEuro: Map<String, Quote>) {
+
+    data class Quote(val value: BigDecimal, val date: LocalDate)
+
+    /** Null if either is missing. It is as old as the older of the two. */
+    fun between(from: String, to: String): DatedRate? {
+        val a = perEuro[from] ?: return null
+        val b = perEuro[to] ?: return null
+        return DatedRate(Rate(from, to, top = b.value, bottom = a.value), minOf(a.date, b.date))
+    }
+
+    /** A currency that is missing one day keeps the rate it had. */
+    fun renewedWith(newer: RateTable) = RateTable(perEuro + newer.perEuro)
+}
 
 /** What there is to say about the rate in use. */
 sealed interface RateStatus {
@@ -33,31 +48,31 @@ sealed interface RateStatus {
     data class Missing(val loading: Boolean) : RateStatus
 
     /** Typed by the person on [date]. */
-    data class Manual(val date: LocalDate) : RateStatus
+    data class Own(val date: LocalDate) : RateStatus
 
-    /** The central bank's. [failed]: the last attempt to renew it did not work. */
-    data class Bank(val date: LocalDate, val failed: Boolean, val old: Boolean) : RateStatus
+    /** The official one. [failed]: the last attempt to renew it did not work. */
+    data class Official(val date: LocalDate, val failed: Boolean, val old: Boolean) : RateStatus
 
     companion object {
         /**
-         * The bank publishes on working days, in the afternoon. The longest usual gap is
-         * Easter, Thursday to Tuesday: more than this many days means it was not renewed.
+         * Central banks publish on working days. The longest usual gap is Easter, Thursday to
+         * Tuesday: more than this many days means it was not renewed.
          */
         const val USUAL_GAP_DAYS = 5L
 
         fun of(
-            manual: DatedRate?,
-            bank: DatedRate?,
+            own: DatedRate?,
+            official: DatedRate?,
             loading: Boolean,
             failed: Boolean,
             today: LocalDate,
         ): RateStatus = when {
-            manual != null -> Manual(manual.date)
-            bank == null -> Missing(loading)
-            else -> Bank(
-                date = bank.date,
+            own != null -> Own(own.date)
+            official == null -> Missing(loading)
+            else -> Official(
+                date = official.date,
                 failed = failed,
-                old = ChronoUnit.DAYS.between(bank.date, today) > USUAL_GAP_DAYS,
+                old = ChronoUnit.DAYS.between(official.date, today) > USUAL_GAP_DAYS,
             )
         }
     }

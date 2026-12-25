@@ -23,7 +23,7 @@ import android.view.WindowManager.LayoutParams
 class ConverterService : Service() {
 
     companion object {
-        private const val ACTION_TOGGLE = "com.example.audeur.TOGGLE"
+        private const val ONLY_OPEN = "only_open"
         private const val CHANNEL_ID = "overlay"
         private const val NOTIFICATION_ID = 1
         private const val MARGIN_DP = 12
@@ -39,9 +39,10 @@ class ConverterService : Service() {
         var isOpen = false
             private set
 
-        fun toggle(context: Context) {
+        /** Opens the card. If it already is, closes it, unless [onlyOpen]. */
+        fun toggle(context: Context, onlyOpen: Boolean = false) {
             context.startForegroundService(
-                Intent(context, ConverterService::class.java).setAction(ACTION_TOGGLE)
+                Intent(context, ConverterService::class.java).putExtra(ONLY_OPEN, onlyOpen)
             )
         }
     }
@@ -65,7 +66,8 @@ class ConverterService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startInForeground()
-        if (frame == null) open() else close()
+        val onlyOpen = intent?.getBooleanExtra(ONLY_OPEN, false) == true
+        if (frame == null) open() else if (!onlyOpen) close()
         return START_NOT_STICKY
     }
 
@@ -103,14 +105,18 @@ class ConverterService : Service() {
                 animate().alpha(1f).translationY(0f).setDuration(150).start()
             }
         }
-        rates.refresh()
+        rates.refresh { ConverterWidget.draw(this) }
     }
 
     private fun show(typing: Boolean): Boolean {
         val density = resources.displayMetrics.density
         val margin = (MARGIN_DP * density).toInt()
         val frame = CardFrame(this).apply { setPadding(margin, margin / 2, margin, margin) }
-        val card = ConverterCard(this, RateBook.prefs(this), rates, frame, onClose = ::close)
+        val card = ConverterCard(
+            this, RateBook.prefs(this), rates, frame,
+            onPairChange = { ConverterWidget.draw(this) },
+            onClose = ::close,
+        )
         frame.addView(card.view)
         frame.onSwipedAway = ::close
         frame.onBack = { if (!card.back()) close() }

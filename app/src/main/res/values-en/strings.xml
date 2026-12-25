@@ -3,21 +3,18 @@
     <string name="language">en</string>
     <string name="decimal_separator">.</string>
 
-    <string name="amount_aud">Amount in Australian dollars</string>
-    <string name="amount_eur">Amount in euros</string>
     <string name="unknown">—</string>
-    <string name="unknown_spoken">No result: the rate is missing</string>
-    <string name="copy">copy</string>
+    <string name="copy">Copy</string>
     <string name="copied">Copied</string>
-    <string name="swap">Swap direction</string>
+    <string name="swap">Swap currencies</string>
     <string name="hide_keyboard">Hide keyboard</string>
     <string name="close">Close</string>
 
     <string name="edit_rate">type another rate</string>
-    <string name="status_bank">ECB, %1$s</string>
+    <string name="status_official">Official, %1$s</string>
     <string name="status_not_renewed">Not updated, from %1$s</string>
     <string name="status_old">Old rate, from %1$s</string>
-    <string name="status_manual">Your own rate, %1$s</string>
+    <string name="status_own">Your own rate, %1$s</string>
     <string name="status_loading">Getting the rate…</string>
     <string name="status_missing">No rate</string>
     <string name="status_missing_hint">Tap to type one</string>
@@ -25,18 +22,30 @@
     <string name="notice_missing">Couldn’t get the rate.</string>
     <string name="notice_old">Couldn’t update it.</string>
     <string name="notice_invalid">Type a number above zero.</string>
-    <string name="notice_manual">You’re using your own rate.</string>
+    <string name="notice_own">You’re using your own rate.</string>
     <string name="retry">Try again</string>
-    <string name="use_bank">Use the ECB’s</string>
+    <string name="use_official">Use the official one</string>
 
     <string name="setup_title">Convert without leaving the app you’re in</string>
     <string name="setup_overlay">Show on top of other apps</string>
-    <string name="setup_overlay_hint">Find AUD → EUR in the list and turn it on.</string>
+    <string name="setup_overlay_hint">Find %1$s in the list and turn it on.</string>
     <string name="setup_overlay_button">Allow</string>
     <string name="setup_tile">Quick Settings button</string>
-    <string name="setup_tile_hint">Open Quick Settings, tap the pencil and drag AUD → EUR in.</string>
+    <string name="setup_tile_hint">Open Quick Settings, tap the pencil and drag %1$s in.</string>
     <string name="setup_tile_hint_ask">To open it from any app.</string>
-    <string name="setup_tile_button">Add</string>
+    <string name="setup_tile_button">Add button</string>
     <string name="setup_done">Done</string>
     <string name="setup_open">Open the converter</string>
+    <string name="choose_currency">%1$s. Change currency</string>
+    <string name="search_currency">Search currency or country</string>
+    <string name="nothing_found">No currency by that name.</string>
+    <string name="chosen">Chosen</string>
+    <string name="back">Back</string>
+    <string name="widget_description">What one currency is worth in the other. Tap it to convert.</string>
+    <string name="widget_missing">Tap to get the rate</string>
+    <string name="shortcut_setup">Widget and button</string>
+    <string name="setup_widget">Home screen widget</string>
+    <string name="setup_widget_hint">Hold the home screen, choose Widgets and look for %1$s.</string>
+    <string name="setup_widget_hint_ask">With the rate in sight.</string>
+    <string name="setup_widget_button">Add widget</string>
 </resources>

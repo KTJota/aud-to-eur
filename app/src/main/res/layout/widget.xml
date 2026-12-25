@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What it says here is what the widget list shows; ConverterWidget writes the rest. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingStart="16dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="8dp"
+    android:theme="@android:style/Theme.DeviceDefault"
+    tools:ignore="HardcodedText">
+    <TextView
+        android:id="@+id/widgetFrom"
+        style="@style/WidgetLine"
+        android:text="1 AUD =" />
+    <TextView
+        android:id="@+id/widgetRate"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:autoSizeMaxTextSize="24sp"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeTextType="uniform"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:text="0,609 EUR"
+        android:textColor="@color/ink"
+        android:textSize="24sp" />
+    <LinearLayout
+        android:id="@+id/widgetLines"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="4dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+        <TextView android:id="@+id/line1" style="@style/WidgetLine" android:textColor="@color/ink" />
+        <TextView android:id="@+id/line2" style="@style/WidgetLine" android:textColor="@color/ink" />
+        <TextView android:id="@+id/line3" style="@style/WidgetLine" android:textColor="@color/ink" />
+    </LinearLayout>
+    <TextView
+        android:id="@+id/widgetStatus"
+        style="@style/WidgetLine"
+        android:textSize="12sp" />
+</LinearLayout>

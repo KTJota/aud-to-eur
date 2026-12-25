@@ -2,41 +2,56 @@ package com.example.audeur
 
 import java.math.BigDecimal
 
-/** The conversion on screen: what is typed, in which direction, and what it comes to. */
-class Converter(private val style: NumberStyle, amount: String = "", eurToAud: Boolean = false) {
+enum class Side {
+    TOP, BOTTOM;
 
+    val other: Side get() = if (this == TOP) BOTTOM else TOP
+}
+
+/** Two currencies and an amount typed in one of them; the other is worked out. */
+class Converter(
+    private val style: NumberStyle,
+    var top: String,
+    var bottom: String,
+    amount: String = "",
+    typedIn: Side = Side.TOP,
+) {
     var amount: String = amount
         private set
-    var eurToAud: Boolean = eurToAud
+    var typedIn: Side = typedIn
         private set
+
+    /** From [top] to [bottom]. */
     var rate: Rate? = null
 
-    private class Swap(val typed: String, val shown: String)
+    fun currency(side: Side): String = if (side == Side.TOP) top else bottom
 
-    private var lastSwap: Swap? = null
-
-    /** Null when there is no rate: an unknown result is not a zero. */
+    /** The other side's figure. Null without a rate: an unknown result is not a zero. */
     val result: BigDecimal?
-        get() = rate?.convert(Amounts.parse(amount, style) ?: BigDecimal.ZERO, eurToAud)
+        get() {
+            val rate = rate ?: return null
+            val typed = Amounts.parse(amount, style) ?: BigDecimal.ZERO
+            return (if (typedIn == Side.TOP) rate else rate.reversed()).convert(typed)
+        }
 
-    fun type(text: String) {
+    fun type(side: Side, text: String) {
+        typedIn = side
         amount = text
     }
 
-    /**
-     * Turns the conversion around: the result becomes the amount. Doing it twice brings
-     * back exactly what was typed, instead of drifting a cent each time.
-     */
+    /** The currencies change places and the figure stays: 100 AUD in EUR becomes 100 EUR in AUD. */
     fun swap() {
-        val previous = lastSwap
-        val current = result
-        val typed = amount
-        amount = when {
-            previous != null && previous.shown == typed -> previous.typed
-            current == null || current.signum() == 0 -> typed
-            else -> style.plain(current)
+        top = bottom.also { bottom = top }
+        rate = rate?.reversed()
+    }
+
+    /** Choosing the one on the other side swaps them. */
+    fun choose(side: Side, code: String) {
+        when {
+            code == currency(side) -> return
+            code == currency(side.other) -> swap()
+            side == Side.TOP -> { top = code; rate = null }
+            else -> { bottom = code; rate = null }
         }
-        lastSwap = if (amount == typed) null else Swap(typed = typed, shown = amount)
-        eurToAud = !eurToAud
     }
 }
