@@ -34,10 +34,10 @@ stays where it was.
 
 ## Install
 
-It needs Android 8 or later. There are no published releases: take the APK from the
-latest [build](https://github.com/KTJota/aud-to-eur/actions/workflows/build.yml)
-(open it, then `aud-eur-apk` under *Artifacts*; GitHub asks you to sign in), or
-[build it yourself](#build-it).
+**[Download the latest version](https://github.com/KTJota/aud-to-eur/releases/latest/download/currency-converter.apk)** ·
+[All versions](https://github.com/KTJota/aud-to-eur/releases)
+
+It needs Android 8 or later.
 
 1. Open `currency-converter.apk` on the phone and install it.
 2. Open **AUD → EUR** and tap «Dar permiso» (Allow), so that it can show on top of
@@ -48,9 +48,9 @@ latest [build](https://github.com/KTJota/aud-to-eur/actions/workflows/build.yml)
 If Android 15 says the permission is restricted, open the app's *App info*, tap ⋮ and
 choose *Allow restricted settings*.
 
-**If it won't install over an older copy**, uninstall that one first. Without a
-[signing key](#signing), each build is signed by the computer that made it, and
-Android refuses to replace one with another.
+A new version installs over the one you have. **The one time it won't** is over a copy
+from before 2.0, or one you built yourself, because another key signed it: uninstall
+that one first.
 
 ### Build it
 
@@ -65,9 +65,20 @@ The APK is `app/build/outputs/apk/release/currency-converter.apk`.
 
 ### Signing
 
-To make versions that update each other, put a `keystore.properties` in the root with
-`storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Git ignores it. Keep the
-key safe: without it, the app can only be uninstalled and installed again.
+The published versions are signed with a key that is not in the repository. Without it,
+`assembleRelease` signs with your computer's debug key: it installs, but not over a
+published one. To use a key of your own, put a `keystore.properties` in the root with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`; Git ignores it.
+
+### Publishing a version
+
+Raise `versionCode` and `versionName` in `app/build.gradle.kts`, build with the key, and:
+
+```bash
+gh release create vX.Y app/build/outputs/apk/release/currency-converter.apk
+```
+
+The file has to keep that name: the download link points at it.
 
 ## Usage
 
