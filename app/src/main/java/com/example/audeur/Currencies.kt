@@ -65,7 +65,13 @@ object Currencies {
         return starts + rest
     }
 
-    private fun searchable(code: String, locale: Locale): String {
+    /** The names of the countries are slow to get: once is enough. */
+    private val searched = HashMap<String, String>()
+
+    private fun searchable(code: String, locale: Locale): String =
+        searched.getOrPut("$code$locale") { describe(code, locale) }
+
+    private fun describe(code: String, locale: Locale): String {
         val countries = listOf(code.take(2)) + ALSO_IN[code].orEmpty().split(" ")
         val words = listOf(locale, Locale.ENGLISH).flatMap { language ->
             listOf(name(code, language)) + countries.filter { it.isNotEmpty() && !it.startsWith("X") || it == "XK" }

@@ -6,7 +6,10 @@
     <color name="ink">#17181A</color>
     <color name="muted">#5C6066</color>
     <color name="accent">#0B6E63</color>
-    <color name="on_accent">#FFFFFF</color>
+    <color name="selection">#407CC4B8</color>
     <color name="caution">#8A5A00</color>
     <color name="ripple">#1F17181A</color>
+    <color name="icon">#0F2E2A</color>
+    <!-- Android 8.0 always paints its buttons white. -->
+    <color name="navigation">#000000</color>
 </resources>

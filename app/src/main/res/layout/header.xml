@@ -1,17 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The rate and where it comes from; tapping it opens its editor in the same place. -->
-<merge xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<!-- The rate, which becomes its own editor when tapped, and below it whatever needs saying. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
     <LinearLayout
         android:id="@+id/rateBox"
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
         android:background="@drawable/tap"
-        android:clickable="true"
-        android:focusable="true"
-        android:minHeight="44dp"
         android:gravity="center_vertical"
+        android:minHeight="56dp"
         android:orientation="vertical"
         android:paddingStart="8dp"
         android:paddingEnd="8dp">
@@ -21,10 +20,11 @@
             android:layout_height="wrap_content"
             android:drawableEnd="@drawable/ic_edit"
             android:drawablePadding="6dp"
+            android:ellipsize="end"
             android:fontFeatureSettings="tnum"
             android:maxLines="1"
             android:textColor="@color/ink"
-            android:textSize="14sp" />
+            android:textSize="16sp" />
         <TextView
             android:id="@+id/statusTxt"
             android:layout_width="wrap_content"
@@ -32,40 +32,57 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:textColor="@color/muted"
-            android:textSize="12sp" />
+            android:textSize="13sp" />
     </LinearLayout>
-
     <LinearLayout
         android:id="@+id/rateEditor"
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:minHeight="44dp"
         android:gravity="center_vertical"
+        android:minHeight="56dp"
         android:orientation="horizontal"
         android:paddingStart="8dp"
-        android:paddingEnd="8dp"
         android:visibility="gone">
         <TextView
             android:id="@+id/rateFrom"
-            style="@style/Code"
-            android:labelFor="@+id/rateEdit"
-            tools:ignore="LabelFor"
-            android:textSize="16sp" />
-        <EditText
+            style="@style/Code" />
+        <TextView
             android:id="@+id/rateEdit"
-            style="@style/Amount"
-            android:layout_width="96dp"
+            style="@style/Figure"
             android:layout_height="44dp"
             android:layout_marginStart="8dp"
             android:layout_marginEnd="8dp"
+            android:autoSizeMaxTextSize="22sp"
             android:background="@drawable/field"
-            android:gravity="center"
-            android:importantForAutofill="no"
-            android:textSize="18sp" />
+            android:gravity="center" />
         <TextView
             android:id="@+id/rateTo"
-            style="@style/Code"
-            android:textSize="16sp" />
+            style="@style/Code" />
+        <ImageButton
+            android:id="@+id/rateDone"
+            style="@style/IconButton"
+            android:contentDescription="@string/done"
+            android:src="@drawable/ic_check" />
     </LinearLayout>
-</merge>
+    <!-- It keeps its place when empty, so that nothing moves under the finger. -->
+    <LinearLayout
+        android:id="@+id/notice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:minHeight="44dp"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:visibility="invisible">
+        <TextView
+            android:id="@+id/noticeTxt"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:accessibilityLiveRegion="polite"
+            android:textSize="14sp" />
+        <Button
+            android:id="@+id/noticeBtn"
+            style="@style/TextButton" />
+    </LinearLayout>
+</LinearLayout>

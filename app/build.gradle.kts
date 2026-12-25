@@ -21,8 +21,8 @@ android {
         applicationId = "com.example.audeur"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "3.0.1"
+        versionCode = 5
+        versionName = "4.0"
     }
 
     signingConfigs {
@@ -40,7 +40,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "small.pro")
+            vcsInfo.include = false
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
@@ -50,6 +51,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+
+    // Nothing here is read when the app runs.
+    packaging { resources.excludes += listOf("kotlin/**", "META-INF/**", "DebugProbesKt.bin", "kotlin-tooling-metadata.json") }
+    dependenciesInfo { includeInApk = false }
 
     lint {
         warningsAsErrors = true

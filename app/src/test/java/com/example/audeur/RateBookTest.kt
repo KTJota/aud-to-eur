@@ -106,4 +106,20 @@ class RateBookTest {
         assertEquals("CHF EUR", PairMemory(prefs).run { "$top $bottom" })
         assertEquals(listOf("CHF", "EUR", "GBP", "USD", "CNY", "JPY"), PairMemory(prefs).recent)
     }
+
+    @Test fun `a new book finds any pair among the saved ones`() {
+        book().refresh()
+        val book = book()
+        for (from in listOf("EUR", "AUD", "THB")) for (to in listOf("EUR", "AUD", "THB")) {
+            assertNotNull("$from $to", book.rate(from, to))
+        }
+        assertEquals("22.120", book.shown("AUD", "THB"))
+        assertNull(book.rate("AUD", "JPY"))
+    }
+
+    @Test fun `the day is short, with the year only if it is another one`() {
+        val app = RuntimeEnvironment.getApplication()
+        assertEquals("25 Dec", shortDay(app, today, today))
+        assertEquals("1 Jan 2025", shortDay(app, LocalDate.of(2025, 1, 1), today))
+    }
 }

@@ -12,7 +12,7 @@ import android.widget.ListView
 import android.widget.TextView
 import java.util.Locale
 
-/** The list of currencies, which takes the card's place while one is chosen. */
+/** The list of currencies, which takes the screen while one is chosen. */
 class CurrencyPicker(private val view: View, private val locale: Locale) {
 
     private val search: EditText = view.findViewById(R.id.search)
@@ -58,9 +58,6 @@ class CurrencyPicker(private val view: View, private val locale: Locale) {
             if (search.text.isNotBlank()) shown.firstOrNull()?.let(choose)
             true
         }
-        search.setOnClickListener {
-            it.context.getSystemService(InputMethodManager::class.java).showSoftInput(it, 0)
-        }
     }
 
     fun open(current: String, recent: List<String>, onBack: () -> Unit, onChoose: (String) -> Unit) {
@@ -74,6 +71,8 @@ class CurrencyPicker(private val view: View, private val locale: Locale) {
     }
 
     fun close() {
+        view.context.getSystemService(InputMethodManager::class.java)
+            .hideSoftInputFromWindow(view.windowToken, 0)
         view.visibility = View.GONE
     }
 

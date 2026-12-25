@@ -35,7 +35,6 @@ class ColorsTest {
                 val ratio = contrast(c.getValue(ink), c.getValue("surface"))
                 assertTrue("$folder $ink: $ratio", ratio >= 4.5)
             }
-            assertTrue(contrast(c.getValue("on_accent"), c.getValue("accent")) >= 4.5)
         }
     }
 }

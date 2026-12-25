@@ -3,43 +3,41 @@ package com.example.audeur
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
-import java.text.DecimalFormat
-import java.text.DecimalFormatSymbols
-import java.util.Locale
 
 /** How numbers are written: «1.234,50» in Spanish, "1,234.50" in English. */
 data class NumberStyle(val decimal: Char) {
     val group: Char = if (decimal == ',') '.' else ','
 
-    private fun formatter(pattern: String) = DecimalFormat(
-        pattern,
-        DecimalFormatSymbols(Locale.ROOT).also {
-            it.decimalSeparator = decimal
-            it.groupingSeparator = group
-        }
-    ).also { it.roundingMode = RoundingMode.HALF_UP }
-
-    private fun formatter(whole: String, decimals: Int) =
-        formatter(if (decimals == 0) whole else whole + "." + "0".repeat(decimals))
+    // By hand: Android's formatter is a lot to load for so little.
+    private fun write(value: BigDecimal, decimals: Int): String =
+        value.setScale(decimals, RoundingMode.HALF_UP).toPlainString().replace('.', decimal)
 
     /** To be read: thousands grouped, with the [decimals] its currency has. */
     fun money(value: BigDecimal, decimals: Int): String =
-        formatter("#,##0", enough(value, decimals, significant = 2)).format(value)
+        grouped(plain(value, decimals))
 
     /** To be typed over or pasted elsewhere: the same without grouping. */
     fun plain(value: BigDecimal, decimals: Int): String =
-        formatter("0", enough(value, decimals, significant = 2)).format(value)
+        write(value, enough(value, decimals, significant = 2))
+
+    /** What is being typed, with its thousands: «1234567,8» is «1.234.567,8». */
+    fun grouped(typed: String): String {
+        val whole = typed.substringBefore(decimal)
+        return whole.reversed().chunked(3).joinToString(group.toString()).reversed() + typed.drop(whole.length)
+    }
 
     /** 0,609 · 0,00578 · 19.696,00 */
     fun rate(value: BigDecimal): String {
         val decimals = if (value >= HUNDRED) 2 else 3
         val places = value.precision().let { significant -> 3 - (significant - value.scale()) }
-        return formatter("#,##0", maxOf(decimals, places)).format(value)
+        return grouped(write(value, maxOf(decimals, places)))
     }
 
     /** The rate with everything useful it has, for its editor. */
-    fun fullRate(value: BigDecimal): String =
-        formatter("0.000#######").format(value.round(MathContext(6, RoundingMode.HALF_UP)))
+    fun fullRate(value: BigDecimal): String {
+        val useful = value.round(MathContext(6, RoundingMode.HALF_UP)).stripTrailingZeros()
+        return write(useful, useful.scale().coerceIn(3, 10))
+    }
 
     /** Ten rupiahs are not zero euros: a figure too small for its currency shows more decimals. */
     private fun enough(value: BigDecimal, decimals: Int, significant: Int): Int {

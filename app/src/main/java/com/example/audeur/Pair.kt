@@ -2,7 +2,7 @@ package com.example.audeur
 
 import android.content.SharedPreferences
 
-/** The two currencies on the card, which are also the widget's, and the last ones used. */
+/** The two currencies on screen, which are also the widget's, and the last ones used. */
 class PairMemory(private val prefs: SharedPreferences) {
 
     val top: String get() = read("top") ?: if (wasReversed) "EUR" else "AUD"

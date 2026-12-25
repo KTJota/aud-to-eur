@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="picker_height">312dp</dimen>
+    <color name="navigation">@color/surface</color>
 </resources>

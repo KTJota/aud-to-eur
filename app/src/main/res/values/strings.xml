@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Currency Converter</string>
-    <string name="zero" translatable="false">0</string>
     <string name="language">es</string>
     <string name="decimal_separator">,</string>
 
@@ -9,8 +8,6 @@
     <string name="copy">Copiar</string>
     <string name="copied">Copiado</string>
     <string name="swap">Intercambiar las monedas</string>
-    <string name="hide_keyboard">Esconder el teclado</string>
-    <string name="close">Cerrar</string>
 
     <string name="edit_rate">escribir otro cambio</string>
     <string name="status_official">Oficial, %1$s</string>
@@ -28,16 +25,6 @@
     <string name="retry">Reintentar</string>
     <string name="use_official">Usar el oficial</string>
 
-    <string name="setup_title">Convierte sin salir de la app en la que estás</string>
-    <string name="setup_overlay">Mostrarse encima de otras apps</string>
-    <string name="setup_overlay_hint">En la lista, elige %1$s y actívalo.</string>
-    <string name="setup_overlay_button">Dar permiso</string>
-    <string name="setup_tile">Botón en los ajustes rápidos</string>
-    <string name="setup_tile_hint">Despliega los ajustes rápidos, toca el lápiz y arrastra %1$s.</string>
-    <string name="setup_tile_hint_ask">Para abrirlo desde cualquier app.</string>
-    <string name="setup_tile_button">Añadir botón</string>
-    <string name="setup_done">Hecho</string>
-    <string name="setup_open">Abrir el conversor</string>
     <string name="choose_currency">%1$s. Cambiar de moneda</string>
     <string name="search_currency">Busca moneda o país</string>
     <string name="nothing_found">No hay ninguna moneda con ese nombre.</string>
@@ -45,9 +32,11 @@
     <string name="back">Volver</string>
     <string name="widget_description">Lo que vale una moneda en la otra. Tócalo para convertir.</string>
     <string name="widget_missing">Toca para buscar el cambio</string>
-    <string name="shortcut_setup">Widget y botón</string>
-    <string name="setup_widget">Widget en la pantalla de inicio</string>
-    <string name="setup_widget_hint">Mantén pulsada la pantalla de inicio, elige Widgets y busca %1$s.</string>
-    <string name="setup_widget_hint_ask">Con el cambio a la vista.</string>
-    <string name="setup_widget_button">Añadir widget</string>
+    <string name="type_here">escribir aquí</string>
+    <string name="delete">Borrar</string>
+    <string name="paste">Pegar</string>
+    <string name="done">Listo</string>
+    <string name="notice_widget">Ten el cambio en la pantalla de inicio.</string>
+    <string name="add_widget">Añadir widget</string>
+    <string name="months">ene feb mar abr may jun jul ago sept oct nov dic</string>
 </resources>

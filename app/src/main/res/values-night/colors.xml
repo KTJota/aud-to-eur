@@ -5,7 +5,7 @@
     <color name="ink">#F2F2F3</color>
     <color name="muted">#A6A9AE</color>
     <color name="accent">#7CC4B8</color>
-    <color name="on_accent">#10201D</color>
+    <color name="selection">#407CC4B8</color>
     <color name="caution">#E0B15A</color>
     <color name="ripple">#2EF2F2F3</color>
 </resources>

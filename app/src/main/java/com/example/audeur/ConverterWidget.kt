@@ -5,13 +5,13 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import java.math.BigDecimal
-import java.util.Locale
 
-/** The home screen widget: what the pair on the card is worth. Tapping it opens the card. */
+/** The home screen widget: what the pair in the app is worth. Tapping it opens the app. */
 class ConverterWidget : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -55,7 +55,6 @@ class ConverterWidget : AppWidgetProvider() {
             rates: RateBook = RateBook(RateBook.prefs(context)),
         ): RemoteViews {
             val style = NumberStyle(context.getString(R.string.decimal_separator).first())
-            val locale = Locale.forLanguageTag(context.getString(R.string.language))
             val pair = PairMemory(RateBook.prefs(context))
             val rate = rates.rate(pair.top, pair.bottom)
             val status = rates.status(pair.top, pair.bottom)
@@ -72,10 +71,10 @@ class ConverterWidget : AppWidgetProvider() {
                     R.id.widgetStatus,
                     when (status) {
                         is RateStatus.Missing -> context.getString(R.string.widget_missing)
-                        is RateStatus.Own -> context.getString(R.string.status_own, shortDay(status.date, locale))
+                        is RateStatus.Own -> context.getString(R.string.status_own, shortDay(context, status.date))
                         is RateStatus.Official -> context.getString(
                             if (status.old) R.string.status_old else R.string.status_official,
-                            shortDay(status.date, locale),
+                            shortDay(context, status.date),
                         )
                     },
                 )
@@ -89,7 +88,7 @@ class ConverterWidget : AppWidgetProvider() {
                 setOnClickPendingIntent(
                     R.id.widget,
                     PendingIntent.getActivity(
-                        context, 1, StartActivity.toOpen(context),
+                        context, 1, Intent(context, MainActivity::class.java),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     ),
                 )
