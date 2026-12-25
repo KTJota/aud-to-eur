@@ -1,6 +1,7 @@
 package com.example.audeur
 
 import android.annotation.SuppressLint
+import android.annotation.TargetApi
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
@@ -11,6 +12,8 @@ import android.view.ViewConfiguration
 import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import kotlin.math.abs
 
 /** The floating window's root: swiping the card sideways closes it, and so does «back». */
@@ -34,6 +37,28 @@ class CardFrame(context: Context) : FrameLayout(context) {
         clipToPadding = false
     }
 
+    /** Since Android 13 «back» has its own way in, where the keyboard only wins if nobody goes before. */
+    private var stopListening: () -> Unit = {}
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (Build.VERSION.SDK_INT >= 33) stopListening = listenToBack()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopListening()
+        stopListening = {}
+        super.onDetachedFromWindow()
+    }
+
+    @TargetApi(33)
+    private fun listenToBack(): () -> Unit {
+        val dispatcher = findOnBackInvokedDispatcher() ?: return {}
+        val callback = OnBackInvokedCallback { onBack() }
+        dispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_OVERLAY, callback)
+        return { dispatcher.unregisterOnBackInvokedCallback(callback) }
+    }
+
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
         if (hasWindowFocus) onFocused()
@@ -44,9 +69,13 @@ class CardFrame(context: Context) : FrameLayout(context) {
         return super.onApplyWindowInsets(insets)
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    /** Before the keyboard sees it, which would only hide itself: «back» closes at the first go. */
+    override fun dispatchKeyEventPreIme(event: KeyEvent) =
+        isBack(event) || super.dispatchKeyEventPreIme(event)
+
+    private fun isBack(event: KeyEvent): Boolean {
         val back = event.keyCode == KeyEvent.KEYCODE_BACK || event.keyCode == KeyEvent.KEYCODE_ESCAPE
-        if (!back) return super.dispatchKeyEvent(event)
+        if (!back) return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) onBack()
         return true
     }

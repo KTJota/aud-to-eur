@@ -162,6 +162,7 @@ class CardTest {
         assertTrue(card.back())
         assertTrue(visible(R.id.main))
         assertEquals("AUD", text(R.id.topCode))
+        assertFalse(card.back()) // and the next one closes
     }
 
     @Test fun `copies the plain number`() {
@@ -229,27 +230,26 @@ class CardTest {
         assertFalse(visible(R.id.rateEditor))
     }
 
-    @Test fun `back leaves one thing at a time`() {
+    @Test fun `back closes at the first go, before the keyboard takes it`() {
         open()
         card.keyboardUp = true
-        assertTrue(card.back())
-        assertFalse(card.back())
         var backs = 0
         frame.onBack = { backs++ }
         for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
-            frame.dispatchKeyEvent(KeyEvent(action, KeyEvent.KEYCODE_BACK))
+            assertTrue(frame.dispatchKeyEventPreIme(KeyEvent(action, KeyEvent.KEYCODE_BACK)))
         }
         assertEquals(1, backs)
+        assertFalse(card.back())
+        assertFalse(frame.dispatchKeyEventPreIme(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_1)))
     }
 
-    @Test fun `a rate that makes no sense does not trap you`() {
+    @Test fun `back closes while the rate is being edited too`() {
         open()
         tap(R.id.rateBox)
         type("0", R.id.rateEdit)
-        assertTrue(card.back())
-        assertFalse(visible(R.id.rateEditor))
-        assertTrue(text(R.id.statusTxt).startsWith("Oficial"))
         assertFalse(card.back())
+        card.hideKeyboard() // what closing does
+        assertTrue(text(R.id.statusTxt).startsWith("Oficial"))
     }
 
     private fun drag(dx: Float, dy: Float) {

@@ -1,12 +1,15 @@
 package com.example.audeur
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
@@ -49,6 +52,7 @@ class ConverterService : Service() {
 
     private lateinit var windows: WindowManager
     private lateinit var rates: RateBook
+    private lateinit var edges: BackEdges
     private var frame: CardFrame? = null
     private var card: ConverterCard? = null
     private lateinit var laidOutFor: Configuration
@@ -56,12 +60,34 @@ class ConverterService : Service() {
     /** Waiting for the window to get the focus, to bring up the keyboard. */
     private var aboutToType = false
 
+    /** Going to the home screen or to the recent apps: the card stays, its keyboard would cover them. */
+    private val leaving = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.getStringExtra("reason") !in listOf("homekey", "recentapps")) return
+            aboutToType = false
+            card?.hideKeyboard()
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windows = getSystemService(WindowManager::class.java)
+        edges = BackEdges(this, windows)
         rates = RateBook(RateBook.prefs(this))
+        listenToLeaving()
+    }
+
+    @Suppress("DEPRECATION") // sending it is what is deprecated; Android still does
+    @SuppressLint("UnspecifiedRegisterReceiverFlag") // the flag does not exist before 13
+    private fun listenToLeaving() {
+        val filter = IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(leaving, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(leaving, filter)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -79,13 +105,16 @@ class ConverterService : Service() {
         // It may arrive just after opening, before the keyboard is up.
         val typing = aboutToType || card?.isTyping == true
         windows.removeViewImmediate(old)
+        edges.remove()
         if (show(typing)) return
         frame = null
         stopSelf()
     }
 
     override fun onDestroy() {
+        unregisterReceiver(leaving)
         frame?.let(windows::removeViewImmediate)
+        edges.remove()
         frame = null
         card = null
         opened(false)
@@ -124,6 +153,8 @@ class ConverterService : Service() {
         aboutToType = typing
         laidOutFor = Configuration(resources.configuration)
         frame.onFocused = {
+            // Just started, Android may not have told yet that there are gestures.
+            if (this.frame === frame) edges.add()
             if (aboutToType) {
                 aboutToType = false
                 card.focusAmount()
@@ -146,11 +177,13 @@ class ConverterService : Service() {
             title = getString(R.string.app_name)
         }
         return try {
+            edges.add()
             windows.addView(frame, params)
             this.frame = frame
             this.card = card
             true
         } catch (_: WindowManager.BadTokenException) {
+            edges.remove()
             false // the permission has just been taken away
         }
     }
@@ -158,6 +191,7 @@ class ConverterService : Service() {
     private fun close() {
         val closing = frame ?: return
         card?.hideKeyboard()
+        edges.remove()
         frame = null
         card = null
         rates.onChange = {}

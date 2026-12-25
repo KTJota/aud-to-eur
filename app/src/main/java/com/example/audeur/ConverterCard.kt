@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Typeface
-import android.os.Build
 import android.text.Editable
 import android.text.InputFilter
 import android.text.TextWatcher
@@ -106,13 +105,11 @@ class ConverterCard(
         showKeyboard(typedRow.field)
     }
 
-    /** What «back» does before closing: false when there is nothing left to undo. */
-    fun back(): Boolean = when {
-        editingRate -> { hideKeyboard(); true }
-        // Older versions don't tell when it hides, but there the keyboard takes «back» itself.
-        keyboardUp && Build.VERSION.SDK_INT >= 30 -> { hideKeyboard(); true }
-        picker.isOpen -> { closePicker(); true }
-        else -> false
+    /** «Back» leaves the list of currencies. Anywhere else it is false, and the card closes. */
+    fun back(): Boolean {
+        if (!picker.isOpen) return false
+        closePicker()
+        return true
     }
 
     fun hideKeyboard() {

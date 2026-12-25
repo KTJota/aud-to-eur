@@ -21,6 +21,34 @@ screen() { adb shell wm size "$1"; adb shell wm density "$2"; sleep 3; }
 windows() { adb shell dumpsys window windows | grep -c "Window{.*Currency Converter}:"; }
 keyboard() { adb shell dumpsys input_method | grep -c "mInputShown=true"; }
 focused() { adb shell dumpsys window | grep "mCurrentFocus" | grep -c "Currency Converter"; }
+seen_backs() { adb logcat -d -s CoreBackPreview | grep -c startBackNavigation; }
+back() { # as a finger does it: the gesture from the edge, or the button
+  local width height mode
+  IFS=x read -r width height < <(adb shell wm size | tail -1 | tr -d ' \r' | cut -d: -f2)
+  mode=$(adb shell settings get secure navigation_mode | tr -d '\r')
+  if [ "$mode" = 2 ]; then
+    # A busy emulator misses some: only the ones Android has seen say anything about the app.
+    local before speed
+    before=$(seen_backs)
+    for speed in 150 100 250 400; do
+      adb shell input swipe 1 $((height / 2)) $((width / 2)) $((height / 2)) $speed; sleep 1
+      [ "$(seen_backs)" -gt "$before" ] && break
+      echo "      Android missed the gesture ($speed ms)"
+    done
+  else adb shell input tap $((width / 5)) $((height * 975 / 1000)); fi
+  sleep 2
+}
+recents() { # the gesture, up from the bottom and holding, or the button
+  local width height mode x
+  IFS=x read -r width height < <(adb shell wm size | tail -1 | tr -d ' \r' | cut -d: -f2)
+  mode=$(adb shell settings get secure navigation_mode | tr -d '\r')
+  x=$((width / 2))
+  if [ "$mode" = 2 ]; then
+    adb shell "input motionevent DOWN $x $((height - 5)); for y in 95 90 85 80 75 70 65 60; do input motionevent MOVE $x \$(($height * \$y / 100)); done; sleep 1; input motionevent MOVE $x $((height * 60 / 100 - 1)); sleep 1; input motionevent UP $x $((height * 60 / 100 - 1))"
+  else adb shell input tap $((width * 4 / 5)) $((height * 975 / 1000)); fi
+  sleep 3
+}
+in_front() { adb shell dumpsys activity activities | grep -iE "(topResumed|mResumed)Activity" | grep -ciE "$1" | sed 's/[2-9]/1/'; }
 tap() { # the first thing on screen with that text
   adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1
   local at
@@ -29,6 +57,10 @@ tap() { # the first thing on screen with that text
   [ -n "$at" ] || { echo "      not on screen: $1"; return 1; }
   set -- $at
   adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 2
+}
+on_screen() {
+  adb shell uiautomator dump /sdcard/screen.xml > /dev/null 2>&1
+  adb shell cat /sdcard/screen.xml | grep -c "=\"$1\""
 }
 expect() { # what, wanted, got
   if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1: wanted $2, got $3"; failures=$((failures + 1)); fi
@@ -45,13 +77,38 @@ expect "first time: setup, no card" 0 "$(windows)"
 quit; allow
 
 card; picture 02-open
+[ "$(adb shell settings get secure navigation_mode | tr -d '\r')" = 2 ] && edges=2 || edges=0
+expect "the back gesture has its edges from the first time" "$edges" "$(adb shell dumpsys window windows | grep -c "Window #.*Back edge")"
 expect "opens over the home screen" 1 "$(windows)"
 expect "ready to type" "1 1" "$(focused) $(keyboard)"
 adb shell input text 1234.5; picture 03-typed
-adb shell input keyevent BACK; picture 04-back-once
-expect "back only hides the keyboard" 1 "$(windows)"
 adb shell input keyevent BACK; sleep 1
-expect "back again closes it" 0 "$(windows)"
+expect "the back key closes it" 0 "$(windows)"
+card; expect "opens again" "1 1" "$(focused) $(keyboard)"
+back; picture 04-back
+expect "back closes it, keyboard and all" "0 0" "$(windows) $(keyboard)"
+card; tap "Hide keyboard"; expect "the keyboard hides" "1 0" "$(windows) $(keyboard)"
+back; expect "back closes it without the keyboard" 0 "$(windows)"
+for turn in 1 2 3; do
+  card; tap EUR; back
+  expect "back leaves the list ($turn)" "1 0" "$(windows) $(on_screen "Search currency or country")"
+  back; picture "04-back-after-list-$turn"; expect "and then closes ($turn)" 0 "$(windows)"
+  quit
+done
+card; tap EUR; tap "Search currency or country"; back
+expect "back leaves the search at the first go" "1 0" "$(windows) $(on_screen "Search currency or country")"
+back; expect "and then closes" 0 "$(windows)"
+quit
+# Not over Settings: since Android 12 it hides every floating window.
+adb shell am start -W -a android.intent.action.DIAL > /dev/null; sleep 2
+card; expect "opens over an app" "1 1" "$(in_front dialer) $(windows)"
+recents; picture 04-recents
+expect "recent apps show, with the card and without its keyboard" "1 1 0" "$(in_front 'launcher|recents') $(windows) $(keyboard)"
+adb shell input tap 540 1300; picture 04-from-recents 3
+expect "and one can be opened from there" 1 "$(in_front dialer)"
+back; expect "back still closes the card" 0 "$(windows)"
+adb shell input keyevent HOME; sleep 1
+
 card; adb shell input swipe 200 200 900 200 200; picture 04-after-swipe 3
 expect "a sideways swipe closes it" 0 "$(windows)"
 
@@ -102,6 +159,7 @@ adb shell svc wifi disable; adb shell svc data disable; sleep 2; adb shell pm cl
 card; adb shell input text 100; picture 10-offline 5
 adb shell svc wifi enable; adb shell svc data enable; quit
 
+adb logcat -d > "$out/log.txt"
 crashes=$(adb logcat -d -b crash | grep -A 12 "Process: $app")
 expect "crashes" "" "$crashes"
 expect "stops responding" "" "$(adb logcat -d | grep "ANR in $app")"

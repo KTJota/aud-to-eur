@@ -30,7 +30,7 @@ app underneath stays where it was.
 - You can type your own rate for a pair, such as your bank's. It stays until you go
   back to the official one.
 - One tap copies the result.
-- Close it with ×, a sideways swipe, Back, or the same Quick Settings button.
+- Close it with Back, ×, a sideways swipe or the same Quick Settings button.
 - Light and dark, upright and on its side, and with large text, following the phone.
 - In Spanish, and in English if the phone is.
 
@@ -112,7 +112,7 @@ Plain Android views, with no libraries: the APK is about 130 kB.
 | `RateBook` | gets the rates, remembers them and your own |
 | `Pair` | the pair and the latest currencies used |
 | `ConverterCard`, `CurrencyPicker` | the card and its list of currencies |
-| `CardFrame` | the swipe and Back |
+| `CardFrame`, `BackEdges` | the swipe and Back |
 | `ConverterService` | the floating window |
 | `ConverterWidget` | the home screen widget |
 | `StartActivity`, `SetupActivity`, `ConverterTile` | the ways in |
@@ -128,6 +128,9 @@ Plain Android views, with no libraries: the APK is about 130 kB.
   is the longest usual gap.
 - **The package is still `com.example.audeur`**, from when it only did Australian
   dollars. Changing it would make the update a different app.
+- **There are two invisible strips on the sides while the card is open.** Home screens
+  tell Android to ignore the Back gesture over them, and without the strips the card
+  would not get it there.
 - **The tile opens an activity that shows nothing**, because that is what folds the
   Quick Settings panel. Without it the card opens underneath.
 
